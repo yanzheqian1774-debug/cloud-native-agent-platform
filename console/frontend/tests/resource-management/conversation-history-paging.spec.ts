@@ -105,9 +105,9 @@ test('actual session reader shares overlapping GETs without retaining a complete
  await page.evaluate(async()=>{const unit=(window as unknown as {sessionUnit:{second:Promise<unknown>;module:{readWorkbenchSession:()=>Promise<unknown>}}}).sessionUnit;await unit.second;await unit.module.readWorkbenchSession()});expect(state.sessionRequests).toBe(2);expect(state.maxSessions).toBe(1);
 });
 
-async function executionFixture(page:Page,mode:'TERMINAL'|'AUTOMATIC'|'WAITING',goal=false){
+async function executionFixture(page:Page,mode:'TERMINAL'|'AUTOMATIC'|'WAITING'|'UNKNOWN'|'RECOVERY_REQUIRED',goal=false){
  const base=await fixture(page,goal?120:1);base.routing=true;base.goalSlots=goal;base.capability.release();base.links.release();base.history.release();
- const state={statusReads:0,progressReads:0,accept:[] as string[],evaluated:mode==='TERMINAL'};
+ const state={statusReads:0,progressReads:0,accept:[] as string[],evaluated:mode==='TERMINAL',executionState:mode==='WAITING'?'RUNNING':mode==='UNKNOWN'||mode==='RECOVERY_REQUIRED'?mode:'SUCCEEDED',delayStatus:false,status:gate()};
  const digest='a'.repeat(64),ref={resource_id:'source',revision_id:'1',digest:'f'.repeat(64)};
  const journal={key:'saved-run',phase:'RUNNING',execution:digest,problem:{business_problem_id:'p'},source:{source:ref,name:'原精确交接资料',sourceSchema:'document-handover-source.v1',synthetic:true},question:'原交接检查指令',userMessageId:'alpha-1',messages:[{id:'user:alpha-1',text:'原交接检查指令'}],log:[]};
  await page.route('**/conversations/alpha/journey',route=>route.fulfill({json:{result:{version:2,state:journal}}}));
@@ -122,8 +122,8 @@ async function executionFixture(page:Page,mode:'TERMINAL'|'AUTOMATIC'|'WAITING',
    return route.fulfill({json:value});
   }
   if(!path.endsWith(digest))return route.fulfill({json:{result:{items:[]}}});
-  state.statusReads++;
-  return route.fulfill({json:{result:{digest,workflowRunId:'run-1',executionStarted:true,admission:{state:'ADMITTED',reason:null},automation:{kind:'READONLY_CONTINUATION',evaluation:'AUTOMATIC',authorizationExpiresAt:'2099-01-01T00:00:00Z'},outcome:state.evaluated?{outcomeId:'o',version:1,evaluationDigest:'e'.repeat(64),businessResolution:'UNDETERMINED',confirmationId:null,evaluation:{evaluationId:'evaluation',results:[]}}:null,preparation:{plan_id:'plan',plan_version:1,plan_digest:'e'.repeat(64),approval_id:'approval',source_snapshot:ref,semantics:{title:'合成交接核对',target:{problem:{resource_id:'p',revision_id:'1',digest:'c'.repeat(64)}},tasks:[]},participants:[]},progress:{state:mode==='WAITING'?'RUNNING':'SUCCEEDED',version:1,cancellation_request_id:null,tasks:[]},artifacts:[],resourceUses:[],events:[]}}});
+  state.statusReads++;if(state.delayStatus)await state.status.promise;
+  return route.fulfill({json:{result:{digest,workflowRunId:'run-1',executionStarted:true,admission:{state:'ADMITTED',reason:null},automation:{kind:'READONLY_CONTINUATION',evaluation:'AUTOMATIC',authorizationExpiresAt:'2099-01-01T00:00:00Z'},outcome:state.evaluated?{outcomeId:'o',version:1,evaluationDigest:'e'.repeat(64),businessResolution:'UNDETERMINED',confirmationId:null,evaluation:{evaluationId:'evaluation',results:[]}}:null,preparation:{plan_id:'plan',plan_version:1,plan_digest:'e'.repeat(64),approval_id:'approval',source_snapshot:ref,semantics:{title:'合成交接核对',target:{problem:{resource_id:'p',revision_id:'1',digest:'c'.repeat(64)}},tasks:[]},participants:[]},progress:{state:state.executionState,version:1,cancellation_request_id:null,tasks:[]},artifacts:[],resourceUses:[],events:[]}}});
  });return {base,state};
 }
 
@@ -259,4 +259,23 @@ test('mixed readback fix: restored EFFECTIVE A refreshes once beside revoked B a
  await expect(a).toHaveText('已保存的独立答复正文');await expect(b).toHaveText('另一条历史回复读取受限');await expect(page.getByText('部分历史回复当前不在可访问范围内，其他消息仍可查看。',{exact:true})).toBeVisible();await expect(page.getByText('当前无法恢复这部分历史回复的访问，原内容仍保留。',{exact:true})).toHaveCount(0);await page.waitForTimeout(200);expect(s.requests.filter(x=>x.includes('/alpha/messages?'))).toHaveLength(2);
  s.secondRestored=true;s.historyResult={available:true,items:[{state:'EFFECTIVE'},{state:'EFFECTIVE'}]};await page.getByRole('button',{name:'重新读取历史回复',exact:true}).click();
  await expect(a).toHaveText('已保存的独立答复正文');await expect(b).toHaveText('另一条原助手答复正文');await expect(page.getByRole('button',{name:'重新读取历史回复',exact:true})).toHaveCount(0);await page.waitForTimeout(200);expect(s.requests.filter(x=>x.includes('/alpha/messages?'))).toHaveLength(3);expect(s.writes).toEqual(Array(3).fill('/api/workbench/v1/conversations/alpha/history-access'));expect(s.requests.some(x=>x.includes('/test-resource-access/'))).toBe(false);
+});
+
+for(const recoveryState of ['UNKNOWN','RECOVERY_REQUIRED'] as const)test(`${recoveryState} is quiet without an outcome and explicit recovery shares the exact fresh view`,async({page})=>{
+ await page.clock.install();const {base,state}=await executionFixture(page,recoveryState);await page.goto('/work?conversation=alpha');const panel=page.getByRole('region',{name:'Native 执行与成果验收'});await expect(panel).toContainText('执行状态待核实');await expect.poll(()=>state.progressReads).toBe(1);await page.waitForLoadState('networkidle');expect(state.statusReads).toBe(1);const sessions=base.sessionRequests;await page.clock.runFor(15000);expect(state.statusReads).toBe(1);expect(base.sessionRequests).toBe(sessions);expect(state.progressReads).toBe(1);
+ state.executionState='RUNNING';await page.getByRole('button',{name:'刷新正式状态',exact:true}).click();await expect(panel).toContainText('方案 v1 · 运行中');expect(state.statusReads).toBe(2);await page.clock.runFor(3500);await expect.poll(()=>state.statusReads).toBeGreaterThan(2);
+ state.executionState=recoveryState;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(panel).toContainText('执行状态待核实');await page.waitForLoadState('networkidle');const settled=state.statusReads;await page.clock.runFor(12000);expect(state.statusReads).toBe(settled);
+ state.executionState='SUCCEEDED';state.evaluated=true;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(panel).toContainText('业务结果：');expect(base.writes.every(path=>path.endsWith('/history-access'))).toBe(true);
+});
+
+test('embedded exact execution owner drops a delayed old read on conversation switch',async({page})=>{
+ const {base,state}=await executionFixture(page,'RECOVERY_REQUIRED');await page.goto('/work?conversation=alpha');await expect(page.getByRole('region',{name:'Native 执行与成果验收'})).toContainText('执行状态待核实');state.delayStatus=true;await page.getByRole('button',{name:'刷新正式状态',exact:true}).click();await expect.poll(()=>state.statusReads).toBe(2);await switchConversation(page,'beta');await current(page,'beta',1);state.status.release();await page.waitForLoadState('networkidle');await expect(page.getByRole('region',{name:'Native 执行与成果验收'})).toHaveCount(0);expect(base.writes.every(path=>path.endsWith('/history-access'))).toBe(true);
+});
+
+test('embedded owner rejects a changed principal after its prepared GET and clears the old exact view',async({page})=>{
+ const {base,state}=await executionFixture(page,'UNKNOWN');await page.goto('/work?conversation=alpha');const panel=page.getByRole('region',{name:'Native 执行与成果验收'});await expect(panel).toContainText('合成交接核对');state.delayStatus=true;await page.getByRole('button',{name:'刷新正式状态',exact:true}).click();await expect.poll(()=>state.statusReads).toBe(2);base.principal='human:other';state.status.release();await expect(page.getByText(/登录身份已变化，请重新登录后继续/)).toBeVisible();await expect(page.getByText('合成交接核对',{exact:true})).toHaveCount(0);expect(base.writes.every(path=>path.endsWith('/history-access'))).toBe(true);
+});
+
+test('standalone digest change immediately hides the previous exact result while the new read waits',async({page})=>{
+ await executionFixture(page,'TERMINAL');await page.goto('/tests/history-paging-harness.html');await expect(page.getByTestId('projection')).toContainText('SUCCEEDED');await expect(page.getByText('合成交接核对',{exact:true})).toHaveCount(1);const pendingRead=gate();let requested=false;await page.route('**/prepared-executions/'+ 'b'.repeat(64),async route=>{requested=true;await pendingRead.promise;return route.fulfill({status:403,json:{reasonCode:'EXACT_NEW_DIGEST_READ_DENIED'}})});await page.getByRole('button',{name:'切换准备摘要',exact:true}).click();await expect.poll(()=>requested).toBe(true);await expect(page.getByText('合成交接核对',{exact:true})).toHaveCount(0);pendingRead.release();await expect(page.getByRole('alert')).toContainText('EXACT_NEW_DIGEST_READ_DENIED');await expect(page.getByText('合成交接核对',{exact:true})).toHaveCount(0);
 });

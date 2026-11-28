@@ -49,11 +49,21 @@ def accept_if_waiting(call, app, preparation, value):
     runtime = json.loads(Path(paths[1]).read_text())
     config = DurableWaitConfiguration.load(paths[0], digest(runtime))
     adapter = call.authority.adapter
-    reader = OwnedBusinessWorkReader(
+    reader_factory = OwnedBusinessWorkReader
+    extra = {}
+    if os.environ.get("OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY"):
+        from .catalogue_dialogue_runtime import catalogue_work_reader
+
+        reader_factory = catalogue_work_reader
+        extra = {
+            "context_policy_path": os.environ["OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY"]
+        }
+    reader = reader_factory(
         paths[2],
         adapter.authorization,
         call.authority.generation,
         adapter.controller.readiness.recovery_epoch,
+        **extra,
         retained_history_paths=configured_paths(
             os.environ.get("OWNED_BUSINESS_RETAINED_HISTORY_POLICIES")
         ),

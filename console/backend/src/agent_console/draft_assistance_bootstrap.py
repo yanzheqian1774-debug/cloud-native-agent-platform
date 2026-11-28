@@ -129,6 +129,24 @@ class GovernedProfileModelResolver:
         return value
 
 
+def close_composition_owners(values, *, original=None):
+    """Try every owned handle; preserve the initiating failure and its type."""
+    errors = []
+    for value in values:
+        if value is not None:
+            try:
+                value.close()
+            except Exception as error:
+                errors.append(error)
+    if original is not None:
+        for error in errors:
+            original.add_note("Composition cleanup failed: " + type(error).__name__)
+    elif errors:
+        for error in errors[1:]:
+            errors[0].add_note("Additional cleanup failure: " + type(error).__name__)
+        raise errors[0]
+
+
 @dataclass(slots=True)
 class DraftAssistanceComposition:
     service: DraftAssistanceService
@@ -139,12 +157,15 @@ class DraftAssistanceComposition:
     budget_owner: PostgresProviderCallBudget | None = None
 
     def close(self) -> None:
-        if self.budget_owner is not None:
-            self.budget_owner.close()
-        self.evidence_owner.close()
-        self.resource_use_owner.close()
-        self.draft_repository.close()
-        self.model_repository.close()
+        close_composition_owners(
+            (
+                self.budget_owner,
+                self.evidence_owner,
+                self.resource_use_owner,
+                self.draft_repository,
+                self.model_repository,
+            )
+        )
 
 
 def _profile(
@@ -472,6 +493,7 @@ def build_draft_assistance_composition(
     runtime_configuration_path: Path,
     migrations_path: Path,
     allow_local_https_mock: bool = False,
+    catalogue_dialogue: bool = False,
 ) -> DraftAssistanceComposition:
     if not runtime_configuration_path.is_absolute():
         raise DraftAssistanceError("DRAFT_PROFILE_INVALID")
@@ -479,9 +501,23 @@ def build_draft_assistance_composition(
         document = json.loads(runtime_configuration_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise DraftAssistanceError("DRAFT_PROFILE_UNAVAILABLE") from exc
-    profile, pepper_path, real_configuration, budget_configuration = _profile(
+    if type(catalogue_dialogue) is not bool:
+        raise DraftAssistanceError("DIALOGUE_EXPLICIT_FACTORY_REQUIRED")
+    parser = _profile
+    service_type = DraftAssistanceService
+    if catalogue_dialogue:
+        from .catalogue_dialogue_composition import parse_registered_profile
+        from .catalogue_understanding_service import CatalogueDraftAssistanceService
+
+        parser = parse_registered_profile
+        service_type = CatalogueDraftAssistanceService
+    profile, pepper_path, real_configuration, budget_configuration = parser(
         document, allow_local_https_mock=allow_local_https_mock
     )
+    if catalogue_dialogue and not isinstance(
+        real_configuration, OpenAIResponsesConfiguration
+    ):
+        raise DraftAssistanceError("DIALOGUE_REAL_RESPONSES_PROFILE_REQUIRED")
     try:
         pepper = pepper_path.read_bytes()
     except OSError as exc:
@@ -553,9 +589,18 @@ def build_draft_assistance_composition(
                 credentials = ExactFileOpenAICredentialResolver(
                     real_configuration, **resolver_arguments
                 )
-                transport = OpenAIResponsesDraftTransport(real_configuration)
+                if catalogue_dialogue:
+                    from .catalogue_dialogue_adapter import (
+                        DialogueCredentialResolver,
+                        DialogueUnderstandingTransport,
+                    )
+
+                    credentials = DialogueCredentialResolver(credentials)
+                    transport = DialogueUnderstandingTransport(real_configuration)
+                else:
+                    transport = OpenAIResponsesDraftTransport(real_configuration)
             budget_owner_for_service = budget_owner
-        service = DraftAssistanceService(
+        service = service_type(
             draft_repository,
             profile,
             _UnavailableAuthorization(),
@@ -577,14 +622,15 @@ def build_draft_assistance_composition(
             model_repository,
             budget_owner,
         )
-    except Exception:
-        if budget_owner is not None:
-            budget_owner.close()
-        if evidence_owner is not None:
-            evidence_owner.close()
-        if resource_use_owner is not None:
-            resource_use_owner.close()
-        if draft_repository is not None:
-            draft_repository.close()
-        model_repository.close()
+    except Exception as error:
+        close_composition_owners(
+            (
+                budget_owner,
+                evidence_owner,
+                resource_use_owner,
+                draft_repository,
+                model_repository,
+            ),
+            original=error,
+        )
         raise

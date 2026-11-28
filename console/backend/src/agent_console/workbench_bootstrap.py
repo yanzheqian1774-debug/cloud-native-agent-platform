@@ -72,9 +72,9 @@ class WorkbenchComposition:
     managed_closeables: tuple[object, ...] = ()
 
     def close(self) -> None:
-        self.foundation.close()
-        for value in reversed(self.managed_closeables):
-            value.close()
+        from .draft_assistance_bootstrap import close_composition_owners
+
+        close_composition_owners((self.foundation, *reversed(self.managed_closeables)))
 
 
 def build_workbench_composition(
@@ -96,6 +96,7 @@ def build_workbench_composition(
     conversation_source_adoption: DraftAssistanceService | None = None,
     conversation_typed_answers: DraftAssistanceService | None = None,
     conversation_structured_understanding: DraftAssistanceService | None = None,
+    catalogue_dialogue_composition=None,
     fixed_question_composition=None,
     model_grant_target_validator=None,
     model_repository=None,
@@ -719,6 +720,22 @@ def build_workbench_composition(
                             owned_business.work_reader
                         )
                         task_binding = bind_owned_business(owned_business, task_binding)
+                if catalogue_dialogue_composition is not None:
+                    from .catalogue_dialogue_runtime import CatalogueDialogueComposition
+
+                    if not isinstance(
+                        catalogue_dialogue_composition, CatalogueDialogueComposition
+                    ):
+                        raise ValueError("DIALOGUE_TYPED_COMPOSITION_REQUIRED")
+                    task_binding = catalogue_dialogue_composition.before_routes(
+                        admission,
+                        conversation_structured_understanding,
+                        foundation.grants,
+                        authorizer,
+                        task_binding,
+                        planning_invocations.budget.owner,
+                    )
+
                 from .context_admission_registry import ContextAdmissionRegistry
                 from .context_readmission_plan import configured_plan
                 from .conversation_history_access import install_history_access
@@ -732,6 +749,11 @@ def build_workbench_composition(
                         conversation_source_adoption,
                         conversation_typed_answers,
                         conversation_structured_understanding,
+                        *(
+                            (catalogue_dialogue_composition.service,)
+                            if catalogue_dialogue_composition is not None
+                            else ()
+                        ),
                     ),
                     readmission_plan=configured_plan(
                         os.environ.get("CONTEXT_CALL_READMISSION_PLAN"),
@@ -1482,6 +1504,14 @@ def build_workbench_composition(
                 draft_assistance,
             )
             application.state.conversation_source_access = owned_source_access
+            if catalogue_dialogue_composition is not None:
+                catalogue_dialogue_composition.after_actions(
+                    application,
+                    resource_automation,
+                    application.state.conversation_actions,
+                )
+                owned_business = catalogue_dialogue_composition.owner
+
             application.state.conversation_source_input = source_reader(
                 resource_automation,
                 authorizer,
@@ -1588,9 +1618,13 @@ def build_workbench_composition(
             continuation.capability_contract_reader = getattr(
                 application.state, "capability_execution_contract_reader", None
             )
+        if catalogue_dialogue_composition is not None:
+            catalogue_dialogue_composition.require_configured(application)
         return WorkbenchComposition(application, foundation, managed_closeables)
-    except Exception:
-        foundation.close()
-        for value in reversed(managed_closeables):
-            value.close()
+    except Exception as error:
+        from .draft_assistance_bootstrap import close_composition_owners
+
+        close_composition_owners(
+            (foundation, *reversed(managed_closeables)), original=error
+        )
         raise

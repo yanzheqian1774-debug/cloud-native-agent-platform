@@ -254,3 +254,6 @@
 
 .f3-conversation .fixed-question-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .f3-conversation .fixed-question-actions button{background:#fff;color:#315db8;border:1px solid #c5d5f2}
+
+/* An exact question owner keeps its original composer; the waiting draft never answers it. */
+.f3-composer-dock > div:first-child:has(textarea) ~ .f3-waiting-composer{display:none}

@@ -75,7 +75,7 @@ export function createBusinessProblem(csrfToken:string,input:{title:string;descr
   return write<{revision:BusinessProblemRevision;creatorContinuation:ProblemCreatorContinuation}>("/problems",csrfToken,input,headers);
 }
 
-export function beginDraftAssistance(csrfToken:string,input:{idempotencyKey:string;content:string;conversationId?:string;conversationMessageId?:string;conversationRouting?:boolean;failedRetryOf?:string;parentContextId?:string;parentTurnId?:string;expectedParentVersion?:number;predecessorInvocationId?:string},headers:Record<string,string>={},progress?:(p:ModelProgress)=>void){
+export function beginDraftAssistance(csrfToken:string,input:{conversationProtocol?:"catalogue-dialogue.v1";idempotencyKey:string;content:string;conversationId?:string;conversationMessageId?:string;conversationRouting?:boolean;failedRetryOf?:string;parentContextId?:string;parentTurnId?:string;expectedParentVersion?:number;predecessorInvocationId?:string},headers:Record<string,string>={},progress?:(p:ModelProgress)=>void){
   if(progress)return fetch(`${PREFIX}/draft-assistance/invocations`,{method:"POST",credentials:"same-origin",headers:{Accept:"text/event-stream","Content-Type":"application/json","X-CSRF-Token":csrfToken,...headers},body:JSON.stringify(input)}).then(r=>modelResult<DraftAssistanceResult>(r,progress));
   return write<DraftAssistanceResult>("/draft-assistance/invocations",csrfToken,input,headers);
 }
@@ -84,7 +84,7 @@ export function resubmitDraftAssistance(csrfToken:string,invocationId:string,inp
   return write<DraftAssistanceResult>(`/draft-assistance/invocations/${encodeURIComponent(invocationId)}/resubmit`,csrfToken,input);
 }
 
-export function readDraftAssistance(invocationId:string){return read<DraftAssistanceResult>(`/draft-assistance/invocations/${encodeURIComponent(invocationId)}`)}
+export function readDraftAssistance(invocationId:string,signal?:AbortSignal){return read<DraftAssistanceResult>(`/draft-assistance/invocations/${encodeURIComponent(invocationId)}`,signal)}
 export type DraftReadiness={invocationId:string;contextId:string;checkedAt:string;permissionsCurrent:boolean;checks:{draft:boolean;model:boolean;context:boolean};dispatchRevalidationRequired:true};
 export function readDraftReadiness(invocationId:string){return read<DraftReadiness>(`/draft-assistance/invocations/${encodeURIComponent(invocationId)}/readiness`)}
 export async function readDraftContextAdmission(contextId:string){return decode<{status:string;reasonCode:string|null}>(await fetch(`${PREFIX}/authorization/context-admissions/${encodeURIComponent(contextId)}`,{credentials:"same-origin",headers:{Accept:"application/json"}}))}
@@ -134,5 +134,5 @@ export async function logoutWorkbenchSession(){
  invalidateSessionRead();
 }
 
-export const readConversationUnderstandingCapability=()=>read<{conversationUnderstanding:boolean;conversationRelationRouting?:boolean;initialUnderstandingAdoption?:boolean;selectedSourceContext?:"METADATA_ONLY"|"BODY_SUPPORTED"|"UNAVAILABLE"}>("/draft-assistance/capabilities");
+export const readConversationUnderstandingCapability=()=>read<{conversationUnderstanding:boolean;catalogueSourceSelection?:boolean;catalogueDialogue?:unknown;conversationRelationRouting?:boolean;initialUnderstandingAdoption?:boolean;selectedSourceContext?:"METADATA_ONLY"|"BODY_SUPPORTED"|"UNAVAILABLE"}>("/draft-assistance/capabilities");
 export const readConversationUnderstandingResult=(conversation:string,message:string,key:string)=>read<DraftAssistanceResult>(`/conversations/${encodeURIComponent(conversation)}/understanding-results/${encodeURIComponent(message)}?${new URLSearchParams({requestKey:key})}`);

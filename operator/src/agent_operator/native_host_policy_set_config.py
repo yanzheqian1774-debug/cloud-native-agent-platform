@@ -27,6 +27,7 @@ ENVIRONMENT_KEYS = frozenset(
         "OWNED_BUSINESS_ADMISSION_POLICY",
         "OWNED_BUSINESS_RETAINED_HISTORY_POLICIES",
         "OWNED_BUSINESS_ONTOLOGY_CORRECTION_POLICY",
+        "OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY",
         "NATIVE_LOOP_RUNTIME_FILE",
         "NATIVE_DURABLE_WAIT_CONFIGURATION",
         "PROVIDER_BUDGET_EXTENSION_POLICY",
@@ -148,12 +149,26 @@ class PolicySetConfiguration:
             raise ValueError("HOST_POLICY_SET_GLOBAL_CONFIGURATION_MISMATCH")
         self.value, self.directory = first.value, first.directory
         manifest = document(owned_file(first.value["manifestPath"]))
-        if not set(DI_SOURCES) <= set(manifest["sourceHashes"]):
+        dialogue_sources = (
+            (
+                "console/backend/src/agent_console/catalogue_dialogue_runtime.py",
+                "console/backend/src/agent_console/catalogue_business_work_reader.py",
+                "console/backend/src/agent_console/catalogue_dialogue_history.py",
+                "console/backend/src/agent_console/catalogue_dialogue_provenance.py",
+            )
+            if any(
+                cfg.environment.get("OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY")
+                for _, cfg in self.leaves.values()
+            )
+            else ()
+        )
+        source_files = (*DI_SOURCES, *dialogue_sources)
+        if not set(source_files) <= set(manifest["sourceHashes"]):
             raise ValueError("HOST_POLICY_SET_DI_SOURCE_PINS_REQUIRED")
         # Pin the actually imported DI modules as well as files on disk. A
         # hostile/accidental PYTHONPATH must not pair this loader with other code.
         root = Path(manifest["source"])
-        for relative in DI_SOURCES:
+        for relative in source_files:
             module_name = relative.split("/src/", 1)[1][:-3].replace("/", ".")
             loaded = importlib.import_module(module_name)
             if Path(loaded.__file__).resolve() != root / relative:

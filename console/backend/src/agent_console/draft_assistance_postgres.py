@@ -411,8 +411,12 @@ class PostgresDraftAssistanceRepository(_Pool):
                     if current is None:
                         raise DraftAssistanceError("DRAFT_STORAGE_UNAVAILABLE")
                     return current, False
+                from .catalogue_dialogue_claim import (
+                    require_claim as require_dialogue_claim,
+                )
                 from .conversation_goal_selection import require_claim_binding
 
+                require_dialogue_claim(connection, candidate)
                 require_claim_binding(connection, candidate)
                 if candidate.parent_turn_id is not None:
                     from .understanding_adoption_postgres import (

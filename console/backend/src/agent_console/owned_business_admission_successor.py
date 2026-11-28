@@ -78,7 +78,24 @@ def _read_exact(c, identity, tenant, domain, subject, *, expected_digest=None, s
         require(
             (record["tenantId"], record["securityDomain"], record["subject"])
             == (tenant, domain, subject)
-            and record["schemaVersion"] == "owned-business-admission.v1"
+            and (
+                record["schemaVersion"] == "owned-business-admission.v1"
+                or (
+                    record["schemaVersion"] == "owned-business-admission.v2-catalogue"
+                    and record.get("modelInputSource") is None
+                    and record.get("selectedBusinessSource")
+                    == record.get("inputSource")
+                    and record.get("modelEvidence")
+                    in {
+                        "AS_SENT_CATALOGUE_METADATA_NOT_SOURCE_BODY",
+                        "AS_SENT_CATALOGUE_AND_CANONICAL_DIALOGUE_NOT_NEW_SOURCE_BODY",
+                    }
+                    and (record.get("catalogueSelection") or {})
+                    .get("receipt", {})
+                    .get("modelEvidence")
+                    == record.get("modelEvidence")
+                )
+            )
             and fact["recordDigest"] == canonical_digest(record),
             "IDENTITY_CHANGED",
         )

@@ -114,6 +114,18 @@ class StartupObservation:
 
             critical.append(Path(service_local_budget.__file__).resolve())
 
+        if os.environ.get("OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY"):
+            from agent_console import (
+                catalogue_business_work_reader,
+                catalogue_dialogue_runtime,
+            )
+
+            critical.extend(
+                (
+                    Path(catalogue_dialogue_runtime.__file__).resolve(),
+                    Path(catalogue_business_work_reader.__file__).resolve(),
+                )
+            )
         require(all(str(p) in self.files for p in critical))
         require(isinstance(cfg["policyFiles"], dict) and cfg["policyFiles"])
         policies = {}
@@ -128,6 +140,7 @@ class StartupObservation:
                     "NATIVE_BOUND_SERVICE_EXECUTION_POLICY",
                     "NATIVE_DURABLE_WAIT_CONFIGURATION",
                     "OWNED_BUSINESS_ONTOLOGY_CORRECTION_POLICY",
+                    "OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY",
                     "PROVIDER_BUDGET_EXTENSION_POLICY",
                     "NATIVE_BOUND_SERVICE_LOCAL_BUDGET_POLICY",
                 }
@@ -147,6 +160,13 @@ class StartupObservation:
                 self.files[runtime_path] = runtime_digest
                 policies[env]["modelRuntimeDigest"] = runtime_digest
         require("NATIVE_DISPATCH_AUTHORITY_CONFIGURATION" in policies)
+        if "OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY" in policies:
+            require(
+                cfg["principalId"].startswith("human:")
+                and "OWNED_BUSINESS_ADMISSION_POLICY" in policies
+                and not os.environ.get("NATIVE_BOUND_SERVICE_EXECUTION_POLICY")
+                and "NATIVE_BOUND_SERVICE_EXECUTION_POLICY" not in policies
+            )
         require(
             not os.environ.get("NATIVE_BOUND_SERVICE_LOCAL_BUDGET_POLICY")
             or "NATIVE_BOUND_SERVICE_EXECUTION_POLICY" in policies
@@ -167,6 +187,7 @@ class StartupObservation:
                     "NATIVE_BOUND_SERVICE_EXECUTION_POLICY",
                     "NATIVE_DURABLE_WAIT_CONFIGURATION",
                     "OWNED_BUSINESS_ONTOLOGY_CORRECTION_POLICY",
+                    "OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY",
                     "PROVIDER_BUDGET_EXTENSION_POLICY",
                     "NATIVE_BOUND_SERVICE_LOCAL_BUDGET_POLICY",
                 )

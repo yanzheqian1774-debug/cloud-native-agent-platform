@@ -1,6 +1,7 @@
 """Readable published analysis sources, independent of historical business plans."""
 
 import json
+import time
 from dataclasses import dataclass
 
 from .authority_contracts import AuthorityError
@@ -19,7 +20,15 @@ class ReadableSourceValidation:
     sourceContentDigests: tuple[str, ...]
 
 
-def sources(automation, call, root=None):
+def sources(
+    automation,
+    call,
+    root=None,
+    *,
+    catalogue_limit=None,
+    catalogue_deadline=None,
+    catalogue_observation=None,
+):
     app = automation.bound_app(call)
     principal = OwnerPrincipal(
         call.context.principal_id,
@@ -47,9 +56,21 @@ def sources(automation, call, root=None):
             }
         ]
         if isinstance(task_work, OwnedResourceWork)
+        else identities(call.connection, scope, "KNOWLEDGE", limit=catalogue_limit)
+        if catalogue_limit is not None
         else identities(call.connection, scope, "KNOWLEDGE")
     )
+    if catalogue_observation is not None:
+        catalogue_observation["scanComplete"] = True
+        catalogue_observation["scanLimitReached"] = bool(
+            catalogue_limit is not None and len(rows) >= catalogue_limit
+        )
     for item in rows:
+        if catalogue_deadline is not None and time.monotonic() >= catalogue_deadline:
+            if catalogue_observation is not None:
+                catalogue_observation["scanLimitReached"] = True
+                catalogue_observation["scanComplete"] = False
+            break
         try:
             ref = ExactReference(
                 resource_id=item["identity"],
@@ -60,6 +81,26 @@ def sources(automation, call, root=None):
             content, name = read_owned_published(
                 call.connection, scope, task_work, "KNOWLEDGE", ref
             )
+            if catalogue_observation is not None and catalogue_observation.get(
+                "registeredSchemaScan"
+            ):
+                text = content["documents"][0]["chunks"][0]["content"]
+                if not isinstance(text, str) or not text.lstrip().startswith("{"):
+                    # Ordinary non-JSON Knowledge is outside the declared corpus.
+                    continue
+                declared = json.loads(text)
+                if (
+                    not isinstance(declared, dict)
+                    or declared.get("synthetic") is not True
+                    or declared.get("schemaVersion")
+                    not in {
+                        "document-review-source.v1",
+                        "tabular-diagnostic-source.v1",
+                        "sales-diagnostic-source.v1",
+                        "synthetic-delivery-source.v1",
+                    }
+                ):
+                    continue
             work = task_work or ReadableSourceValidation((source_digest(content),))
             check = validate("knowledge", content, work)
             raw = json.loads(content["documents"][0]["chunks"][0]["content"])
@@ -117,9 +158,35 @@ def sources(automation, call, root=None):
                         if isinstance(item, dict) and isinstance(item.get("title"), str)
                     ],
                     "synthetic": True,
+                    **(
+                        {"sourceTitle": raw["title"]}
+                        if catalogue_observation is not None
+                        and catalogue_observation.get("registeredSchemaScan")
+                        and isinstance(raw.get("title"), str)
+                        else {}
+                    ),
+                    **(
+                        {
+                            "documentMetadata": [
+                                {
+                                    k: d[k]
+                                    for k in ("id", "title", "role", "scope")
+                                    if k in d
+                                }
+                                for d in raw.get("documents", [])
+                                if isinstance(d, dict)
+                            ]
+                        }
+                        if catalogue_observation is not None
+                        and catalogue_observation.get("registeredSchemaScan")
+                        and check["sourceSchema"] == "document-review-source.v1"
+                        else {}
+                    ),
                 }
             )
         except (AuthorityError, PlanningError, ValueError, KeyError, TypeError):
+            if catalogue_observation is not None:
+                catalogue_observation["scanComplete"] = False
             continue
     return result
 

@@ -1904,6 +1904,7 @@ _understanding_adoption_composition = None
 _understanding_source_adoption_composition = None
 _typed_question_answer_composition = None
 _structured_understanding_composition = None
+_catalogue_dialogue_composition = None
 workbench_app = None
 _workbench_startup_error = "WORKBENCH_DISABLED"
 
@@ -1916,10 +1917,18 @@ def _configure_workbench() -> None:
         _understanding_adoption_composition, \
         _understanding_source_adoption_composition, \
         _typed_question_answer_composition, \
-        _structured_understanding_composition
+        _structured_understanding_composition, \
+        _catalogue_dialogue_composition
     global workbench_app, _workbench_startup_error
+    from agent_console.catalogue_dialogue_runtime import (
+        CatalogueDialogueComposition,
+    )
+    from agent_console.catalogue_dialogue_runtime import (
+        configured_paths as dialogue_paths,
+    )
     from agent_console.draft_assistance_bootstrap import (
         build_draft_assistance_composition,
+        close_composition_owners,
     )
     from agent_console.workbench_bootstrap import build_workbench_composition
 
@@ -1931,6 +1940,7 @@ def _configure_workbench() -> None:
     _understanding_source_adoption_composition = None
     _typed_question_answer_composition = None
     _structured_understanding_composition = None
+    _catalogue_dialogue_composition = None
     workbench_app = None
     if not runtime_path or not allowed_host or not allowed_origin:
         _workbench_startup_error = "WORKBENCH_DISABLED"
@@ -1961,6 +1971,8 @@ def _configure_workbench() -> None:
     prepared_knowledge_pool = None
     fixed_question_owner = None
     try:
+        dialogue_configuration = dialogue_paths(os.environ)
+        dialogue_binding = None
         from agent_console.sales_supplement_runtime import SalesSupplementFeatures
 
         sales_features = SalesSupplementFeatures.from_environment(os.environ)
@@ -2028,6 +2040,18 @@ def _configure_workbench() -> None:
                 database_url=os.environ.get("EXECUTION_DATABASE_URL", ""),
                 runtime_configuration_path=Path(structured_path),
                 migrations_path=_MIGRATIONS,
+            )
+        if dialogue_configuration is not None:
+            if _structured_understanding_composition is None:
+                raise ValueError("DIALOGUE_REQUIRES_RETAINED_STRUCTURED")
+            _catalogue_dialogue_composition = build_draft_assistance_composition(
+                database_url=os.environ.get("EXECUTION_DATABASE_URL", ""),
+                runtime_configuration_path=dialogue_configuration[0],
+                migrations_path=_MIGRATIONS,
+                catalogue_dialogue=True,
+            )
+            dialogue_binding = CatalogueDialogueComposition(
+                _catalogue_dialogue_composition.service, dialogue_configuration[1]
             )
         prepared_coordinator = None
         prepared_resource_services = None
@@ -2132,6 +2156,7 @@ def _configure_workbench() -> None:
                 if _structured_understanding_composition is not None
                 else None
             ),
+            catalogue_dialogue_composition=dialogue_binding,
             fixed_question_composition=(
                 fixed_question_owner.composition if fixed_question_owner else None
             ),
@@ -2165,37 +2190,40 @@ def _configure_workbench() -> None:
                 if _structured_understanding_composition is not None
                 else ()
             )
+            + (
+                (_catalogue_dialogue_composition,)
+                if _catalogue_dialogue_composition is not None
+                else ()
+            )
             + ((planning_runtime,) if planning_runtime is not None else ())
             + ((fixed_question_owner,) if fixed_question_owner is not None else ())
             + ((prepared_knowledge_pool,) if prepared_knowledge_pool else ()),
         )
         workbench_app = _workbench_composition.application
         _workbench_startup_error = ""
-    except (OSError, ValueError):
-        if fixed_question_owner is not None:
-            fixed_question_owner.close()
-        if prepared_knowledge_pool is not None:
-            prepared_knowledge_pool.close()
-        if planning_runtime is not None:
-            planning_runtime.close()
-        if _structured_understanding_composition is not None:
-            _structured_understanding_composition.close()
-            _structured_understanding_composition = None
-        if _typed_question_answer_composition is not None:
-            _typed_question_answer_composition.close()
-            _typed_question_answer_composition = None
-        if _understanding_source_adoption_composition is not None:
-            _understanding_source_adoption_composition.close()
-            _understanding_source_adoption_composition = None
-        if _understanding_adoption_composition is not None:
-            _understanding_adoption_composition.close()
-            _understanding_adoption_composition = None
-        if _conversation_routing_composition is not None:
-            _conversation_routing_composition.close()
-            _conversation_routing_composition = None
-        if _draft_assistance_composition is not None:
-            _draft_assistance_composition.close()
-            _draft_assistance_composition = None
+    except (OSError, ValueError) as error:
+        close_composition_owners(
+            (
+                fixed_question_owner,
+                prepared_knowledge_pool,
+                planning_runtime,
+                _catalogue_dialogue_composition,
+                _structured_understanding_composition,
+                _typed_question_answer_composition,
+                _understanding_source_adoption_composition,
+                _understanding_adoption_composition,
+                _conversation_routing_composition,
+                _draft_assistance_composition,
+            ),
+            original=error,
+        )
+        _catalogue_dialogue_composition = None
+        _structured_understanding_composition = None
+        _typed_question_answer_composition = None
+        _understanding_source_adoption_composition = None
+        _understanding_adoption_composition = None
+        _conversation_routing_composition = None
+        _draft_assistance_composition = None
         _workbench_startup_error = "WORKBENCH_AUTHORITY_UNAVAILABLE"
 
 

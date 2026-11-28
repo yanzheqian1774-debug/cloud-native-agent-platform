@@ -3,9 +3,9 @@ import {useConversationSubmitKey} from './useConversationSubmitKey';
 import {useEffect,useEffectEvent,useRef,useState} from 'react';
 import {useViewString} from './workViewState';
 
-export function ConversationAnswer({initialFallback,recoveryKey,storageKey,id,label,button,disabled,onAnswer,question,showQuestion=false,blockedReason,editableWhileDisabled=false,acceptedKey,acceptedText}:{initialFallback?:string;recoveryKey?:string;acceptedKey?:string;acceptedText?:string;editableWhileDisabled?:boolean;blockedReason?:string;showQuestion?:boolean;storageKey:string;id:string;label:string;button:string;disabled:boolean;onAnswer:(text:string)=>Promise<boolean>;question?:string}){
+export function ConversationAnswer({onDraftChange,initialFallback,recoveryKey,storageKey,id,label,button,disabled,onAnswer,question,showQuestion=false,blockedReason,editableWhileDisabled=false,acceptedKey,acceptedText}:{onDraftChange?:(text:string)=>void;initialFallback?:string;recoveryKey?:string;acceptedKey?:string;acceptedText?:string;editableWhileDisabled?:boolean;blockedReason?:string;showQuestion?:boolean;storageKey:string;id:string;label:string;button:string;disabled:boolean;onAnswer:(text:string)=>Promise<boolean>;question?:string}){
  const [reply,setViewReply]=useViewString(storageKey,'answer',readUnsentDraft(recoveryKey)||initialFallback||'');
- const setReply=(text:string)=>{setViewReply(text);saveUnsentDraft(recoveryKey,text)};
+ const setReply=(text:string)=>{setViewReply(text);saveUnsentDraft(recoveryKey,text);onDraftChange?.(text)};
  const [sending,setSending]=useState(false),flight=useRef(false),latest=useRef(reply);useEffect(()=>{latest.current=reply},[reply]);
  const clearAccepted=useEffectEvent((text:string)=>{if(reply.trim()===text)setReply('')});
  useEffect(()=>{if(acceptedKey&&acceptedText!==undefined)clearAccepted(acceptedText)},[acceptedKey,acceptedText]);

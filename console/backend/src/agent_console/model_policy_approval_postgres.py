@@ -24,7 +24,15 @@ from .model_governance_authorization import (
     model_management_grant,
     model_revision_grant,
 )
-from .model_policy_approval import ExactModel, ModelPublicationPolicy, digest, require
+from .model_policy_approval import (
+    ExactModel,
+    ModelPublicationPolicy,
+    ModelPublicationPolicyV2,
+    digest,
+    parse_policy,
+    require,
+)
+from .model_publication_extension import active_budget, historical_budget
 from .task_identity_continuity import lock_owner_generation
 
 
@@ -70,7 +78,16 @@ def validate_history(c, revision, facts):
         row is not None and row["digest"] == digest(row["record"]), "DECISION_INVALID"
     )
     r = row["record"]
-    stored_policy = ModelPublicationPolicy.model_validate(r["policy"])
+    stored_policy = parse_policy(r["policy"])
+    if isinstance(stored_policy, ModelPublicationPolicyV2):
+        require(
+            r.get("extensionSelectorDigest")
+            == stored_policy.budgetExtension.selector.sha256
+            and r.get("extensionAuthorizationDigest")
+            == stored_policy.budgetExtension.authorizationEvidence.sha256,
+            "EXTENSION_EVIDENCE_INVALID",
+        )
+        historical_budget(c, stored_policy, r["budget"], policy.occurred_at)
     require(
         stored_policy.enabled and policy.occurred_at < stored_policy.expiresAt,
         "DECISION_EXPIRED_AT_PUBLICATION",
@@ -408,19 +425,34 @@ class ModelPolicyPublicationOwner:
         require(
             value is not None
             and budget_digest(value.model_dump(mode="json")) == policy.allowanceDigest
-            and value.callCap == policy.cumulativeCallCap
-            and value.totalCostCapMicrousd == policy.cumulativeCostMicrousd
+            and value.callCap
+            == (
+                100
+                if isinstance(policy, ModelPublicationPolicyV2)
+                else policy.cumulativeCallCap
+            )
+            and value.totalCostCapMicrousd
+            == (
+                10000000
+                if isinstance(policy, ModelPublicationPolicyV2)
+                else policy.cumulativeCostMicrousd
+            )
             and value.expiresAt == policy.expiresAt
             and value.externalWrites is False,
             "ALLOWANCE_CHANGED",
+        )
+        extension = (
+            active_budget(c, owner, policy)
+            if isinstance(policy, ModelPublicationPolicyV2)
+            else {}
         )
         totals = c.execute(
             "SELECT count(*) calls,COALESCE(sum(COALESCE(s.actual_cost_microusd,r.worst_case_cost_microusd)),0) cost FROM draft_provider_budget.reservations r LEFT JOIN draft_provider_budget.settlements s USING(namespace,security_domain,ledger_id,reservation_id) WHERE r.namespace=%s AND r.security_domain=%s AND r.ledger_id=%s",
             (policy.namespace, policy.securityDomain, policy.ledgerId),
         ).fetchone()
         require(
-            totals["calls"] <= value.callCap
-            and totals["cost"] <= value.totalCostCapMicrousd,
+            totals["calls"] <= policy.cumulativeCallCap
+            and totals["cost"] <= policy.cumulativeCostMicrousd,
             "ALLOWANCE_EXCEEDED",
         )
         return dict(
@@ -430,4 +462,5 @@ class ModelPolicyPublicationOwner:
             calls=totals["calls"],
             reservedOrSettledCostMicrousd=int(totals["cost"]),
             expiresAt=value.expiresAt.isoformat(),
+            **extension,
         )

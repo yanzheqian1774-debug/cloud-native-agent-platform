@@ -5,10 +5,11 @@ from uuid import uuid4
 
 from .authority_contracts import AuthorityError, ExactGrant, GrantDecision, GrantId
 from .context_call_admission import lock, request_row
+from .fixed_chat_grants import grants_on_connection
 from .grant_administration_application import GrantRequestCommand
 from .read_access_recovery import current
-from .resource_automation import bound_grants
 from .task_delegation import digest
+from .task_identity_continuity import lock_owner_generation
 from .test_resource_read_access import was_denied
 
 
@@ -81,6 +82,10 @@ def prepare(service, records, context, conversation, c):
     policy = service.experience
     if policy is None or policy.document.historyReadEnabled is not True:
         return {"available": False, "items": []}
+    # Match the normal owner order: governance before account/session/local locks.
+    # All authorization reads below reuse this transaction rather than borrowing
+    # another slot while the history request holds an authority-pool connection.
+    lock_owner_generation(c)
     # This is the current business eligibility window, not the old 8h call lease.
     _, now, lifetime = policy._require(service, c, context)
     general = conversation not in policy.document.conversations
@@ -114,7 +119,7 @@ def prepare(service, records, context, conversation, c):
     work_reads = work_targets(service, records, c, context, conversation)
     targets.update({grant: policy for grant in work_reads})
     grants = service.delegation.grants
-    bound = bound_grants(grants, c)
+    bound = grants_on_connection(grants, c)
     results = []
     for grant in sorted(targets, key=lambda g: g.exact_resource):
         policy = targets[grant]

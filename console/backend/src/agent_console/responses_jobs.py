@@ -16,9 +16,30 @@ class DraftResponsesJob:
     def run(self, progress):
         from .openai_responses_draft_adapter import OpenAIResponsesDraftTransport
 
-        transport = OpenAIResponsesDraftTransport(self.configuration)
+        if self.profile.adapter_revision == "v5-catalogue-dialogue":
+            from .catalogue_dialogue_adapter import DialogueUnderstandingTransport
+
+            transport = DialogueUnderstandingTransport(self.configuration)
+            transport.worker_child = True
+        elif self.profile.adapter_revision == "v5-catalogue-understanding":
+            from .catalogue_understanding_adapter import CatalogueUnderstandingTransport
+
+            transport = CatalogueUnderstandingTransport(self.configuration)
+            transport.worker_child = True
+        else:
+            transport = OpenAIResponsesDraftTransport(self.configuration)
         transport.isolation_enabled = False
-        transport.progress = progress
+        if self.profile.adapter_revision in {
+            "v5-catalogue-understanding",
+            "v5-catalogue-dialogue",
+        }:
+            transport.progress = lambda value: progress(
+                {k: v for k, v in value.items() if k != "preview"}
+                if isinstance(value, dict)
+                else value
+            )
+        else:
+            transport.progress = progress
         progress("PREPARE")
         return asdict(
             transport.dispatch(

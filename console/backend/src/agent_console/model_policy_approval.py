@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .model_governance import ModelGovernanceError, canonical_payload
+from .provider_budget_extension import Selection
 
 DEADLINE = datetime.fromisoformat("2026-12-12T23:30:12.350586+00:00")
 
@@ -134,7 +135,7 @@ class ModelPublicationPolicy(BaseModel):
                 require(len(raw) <= 1024 * 1024, "PRIVATE_POLICY_REQUIRED")
         except OSError as exc:
             raise ModelGovernanceError("MODEL_POLICY_PRIVATE_POLICY_REQUIRED") from exc
-        value = cls.model_validate_json(raw)
+        value = parse_policy(json.loads(raw))
         require(value.enabled, "DISABLED")
         return value
 
@@ -195,6 +196,65 @@ class ModelPublicationPolicy(BaseModel):
             schemaArtifactDigest=self.schemaArtifact.sha256,
             sourcePolicyDigest=self.sourcePolicy.sha256,
         )
+
+
+class PublicationBudgetExtension(BaseModel):
+    """Pin existing operator activation; publication grants no runtime context."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    selector: PinnedFile
+    authorizationEvidence: PinnedFile
+    activationCommandId: str = Field(min_length=1, max_length=200)
+    # Inline selection is immutable history; selector bytes must match at publish.
+    selection: Selection
+
+
+class ModelPublicationPolicyV2(ModelPublicationPolicy):
+    schemaVersion: Literal["model-standing-publication.v2"]
+    cumulativeCallCap: Literal[200]
+    cumulativeCostMicrousd: Literal[20000000]
+    budgetExtension: PublicationBudgetExtension
+
+    @model_validator(mode="after")
+    def extension_scope(self):
+        value = self.budgetExtension
+        selected = value.selection
+        require(
+            (
+                selected.namespace,
+                selected.securityDomain,
+                selected.ledgerId,
+                selected.allowanceId,
+            )
+            == (self.namespace, self.securityDomain, self.ledgerId, self.allowanceId)
+            and selected.authorizationEvidenceDigest
+            == value.authorizationEvidence.sha256,
+            "EXTENSION_BINDING_INVALID",
+        )
+        return self
+
+    def evidence(self):
+        result = super().evidence()
+        value = self.budgetExtension
+        require(
+            value.selector.read() == value.selection.model_dump(mode="json"),
+            "EXTENSION_SELECTOR_CHANGED",
+        )
+        value.authorizationEvidence.bytes()
+        return dict(
+            **result,
+            extensionSelectorDigest=value.selector.sha256,
+            extensionAuthorizationDigest=value.authorizationEvidence.sha256,
+        )
+
+
+def parse_policy(document):
+    cls = (
+        ModelPublicationPolicyV2
+        if document.get("schemaVersion") == "model-standing-publication.v2"
+        else ModelPublicationPolicy
+    )
+    return cls.model_validate(document)
 
 
 def now():

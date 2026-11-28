@@ -818,11 +818,25 @@ def build_native_dispatch_from_environment(
                     OwnedBusinessWorkReader,
                 )
 
-                candidate = OwnedBusinessWorkReader(
+                reader_factory = OwnedBusinessWorkReader
+                extra = {}
+                if environment.get("OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY"):
+                    from agent_console.catalogue_dialogue_runtime import (
+                        catalogue_work_reader,
+                    )
+
+                    reader_factory = catalogue_work_reader
+                    extra = {
+                        "context_policy_path": environment[
+                            "OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY"
+                        ]
+                    }
+                candidate = reader_factory(
                     business_policy_path,
                     reader,
                     generation.generation,
                     recovery_epoch,
+                    **extra,
                     **({"environment": environment} if explicit_environment else {}),
                     retained_history_paths=configured_paths(
                         environment.get("OWNED_BUSINESS_RETAINED_HISTORY_POLICIES")

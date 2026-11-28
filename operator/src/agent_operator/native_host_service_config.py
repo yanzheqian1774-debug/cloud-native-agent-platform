@@ -100,6 +100,11 @@ class Configuration:
             "OWNED_BUSINESS_ADMISSION_POLICY"
         ):
             raise ValueError("HOST_SERVICE_MIXED_AUTHORITY_MODE")
+        if environment.get("OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY") and (
+            not environment.get("OWNED_BUSINESS_ADMISSION_POLICY")
+            or environment.get("NATIVE_BOUND_SERVICE_EXECUTION_POLICY")
+        ):
+            raise ValueError("HOST_SERVICE_CATALOGUE_HUMAN_OWNER_REQUIRED")
         required = {
             "NATIVE_DISPATCH_AUTHORITY_CONFIGURATION",
             "NATIVE_DISPATCH_CONTINUATION_POLICY",
@@ -113,6 +118,7 @@ class Configuration:
             "NATIVE_LOOP_RUNTIME_FILE",
             "NATIVE_DURABLE_WAIT_CONFIGURATION",
             "OWNED_BUSINESS_ONTOLOGY_CORRECTION_POLICY",
+            "OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY",
             "PROVIDER_BUDGET_EXTENSION_POLICY",
             "NATIVE_BOUND_SERVICE_LOCAL_BUDGET_POLICY",
         }
