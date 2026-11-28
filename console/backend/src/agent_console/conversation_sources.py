@@ -118,31 +118,49 @@ def sources(
                 continue
             seen.add(identity)
             from .conversation_capability import describe
-            from .question_member_capabilities import observe
 
             eligibility, observation_scope = None, None
-            if getattr(call, "operation", None) == "READ_OWNED_CONVERSATION_SOURCES":
-                eligibility, observation_scope = source_scope_observation(
-                    automation,
-                    call,
-                    {
-                        "source": ref.model_dump(mode="json"),
-                        "sourceSchema": check["sourceSchema"],
-                        "sourceContentDigest": check["sourceContentDigest"],
-                    },
-                    content,
+            if catalogue_observation is not None and catalogue_observation.get(
+                "registeredSchemaScan"
+            ):
+                # This purpose discloses Knowledge metadata only. Keep its exact
+                # READ/publication/content checks above, but do not repeatedly
+                # scan Employee/member execution capabilities that project()
+                # never sends to the model. The pure label keeps legacy wording;
+                # no capability or execution eligibility is asserted here.
+                offer = {
+                    "label": describe(
+                        raw, {"state": "NOT_CONFIGURED", "operations": []}
+                    )["label"]
+                }
+            else:
+                from .question_member_capabilities import observe
+
+                if (
+                    getattr(call, "operation", None)
+                    == "READ_OWNED_CONVERSATION_SOURCES"
+                ):
+                    eligibility, observation_scope = source_scope_observation(
+                        automation,
+                        call,
+                        {
+                            "source": ref.model_dump(mode="json"),
+                            "sourceSchema": check["sourceSchema"],
+                            "sourceContentDigest": check["sourceContentDigest"],
+                        },
+                        content,
+                    )
+                offer = describe(
+                    raw,
+                    observe(
+                        automation,
+                        call,
+                        ref,
+                        check["sourceSchema"],
+                        work,
+                        observation_scope=observation_scope,
+                    ),
                 )
-            offer = describe(
-                raw,
-                observe(
-                    automation,
-                    call,
-                    ref,
-                    check["sourceSchema"],
-                    work,
-                    observation_scope=observation_scope,
-                ),
-            )
             result.append(
                 {
                     **offer,

@@ -1,7 +1,6 @@
 """One new user turn, canonical goal context and bounded authorized metadata."""
 
 import copy
-import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -70,8 +69,9 @@ class DialogueMetadataPort(ConversationCatalogueInput):
                 self.access.automation,
                 call,
                 catalogue_limit=self.policy.maximum_scan_rows + 1,
-                catalogue_deadline=time.monotonic()
-                + self.policy.statement_timeout_ms / 1000,
+                # statement_timeout bounds each SQL, not the whole authorized
+                # catalogue. Row count remains separately bounded; expensive
+                # unrelated member scans must not choose an arbitrary prefix.
                 catalogue_observation=observation,
             )
             self.recheck_context(call, proof)
