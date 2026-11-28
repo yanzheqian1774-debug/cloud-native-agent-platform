@@ -354,7 +354,9 @@ class PostgresProviderCallBudget:
                     bind_reservation as bind_extension,
                 )
 
-                bind_extension(connection, self, reservation_id, extension)
+                bind_extension(
+                    connection, self, reservation_id, extension, invocation=invocation
+                )
                 service_local_budget.bind(connection, self, reservation_id, local)
                 return reservation_id
         except DraftAssistanceError:

@@ -355,14 +355,17 @@ def context_limits(c, owner, row):
         configurationDigest=_digest(configuration),
     )
     if basis not in value.contextBases:
-        return original
+        from .provider_budget_context_adoption import read_context
+
+        if read_context(c, owner, row, value) is None:
+            return original
     # Even an explicitly listed smaller context must not become the ledger cap.
     if original != (value.previousCallCap, value.previousCostCapMicrousd):
         return original
     return value.callCap, value.totalCostCapMicrousd
 
 
-def bind_reservation(c, owner, reservation_id, value):
+def bind_reservation(c, owner, reservation_id, value, *, invocation=None):
     if value is None:
         return
     record = {
@@ -370,6 +373,21 @@ def bind_reservation(c, owner, reservation_id, value):
         "reservationId": reservation_id,
         "selection": _selected(owner).model_dump(mode="json"),
     }
+    if invocation is not None:
+        from .context_call_admission import available as contexts_available
+        from .context_call_admission import request_row
+        from .provider_budget_context_adoption import read_context
+
+        if contexts_available(c) and getattr(invocation, "context_id", None):
+            context = request_row(c, invocation.context_id)
+            if context is not None:
+                adoption = read_context(c, owner, context, value)
+                if adoption is not None:
+                    record = {
+                        **record,
+                        "schemaVersion": "provider-budget-extension-basis.v2",
+                        "contextAdoption": adoption,
+                    }
     c.execute(
         "INSERT INTO "
         "draft_provider_budget.reservation_extension_basis(namespace,"
@@ -409,6 +427,20 @@ def dispatch(c, owner, invocation):
         "reservationId": reservation_id,
         "selection": _selected(owner).model_dump(mode="json") if value else None,
     }
+    if row["record"].get("schemaVersion") == "provider-budget-extension-basis.v2":
+        _fail(value is not None, "RESERVATION_BINDING_MISMATCH")
+        from .context_call_admission import request_row
+        from .provider_budget_context_adoption import read_context
+
+        context = request_row(c, getattr(invocation, "context_id", None))
+        _fail(context is not None, "RESERVATION_BINDING_MISMATCH")
+        adoption = read_context(c, owner, context, value)
+        _fail(adoption is not None, "RESERVATION_BINDING_MISMATCH")
+        expected = {
+            **expected,
+            "schemaVersion": "provider-budget-extension-basis.v2",
+            "contextAdoption": adoption,
+        }
     _fail(
         value is not None
         and row["extension_id"] == value.extensionId
