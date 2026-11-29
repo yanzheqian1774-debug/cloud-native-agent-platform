@@ -59,11 +59,17 @@ class PlanningOwnerAdapter:
         repo = PostgresPlanningRepository(
             self.application.repository.pool, call.connection
         )
+        source_owner = getattr(self.resource_automation, "owned_business", None)
+        if source_owner is not None and hasattr(source_owner, "for_context"):
+            source_owner = source_owner.for_context(call.context)
         app = PlanningApplication(
             repo,
             self.application.problems,
             call.authority,
             sales_supplement_candidate=self.application.sales_supplement_candidate,
+            source_change_owner=source_owner,
+            source_change_context=call.context,
+            source_change_automation=self.resource_automation,
         )
         identity = call.path.get("proposal_id", call.path.get("problem_id"))
         try:
@@ -118,7 +124,7 @@ class PlanningOwnerAdapter:
             }:
                 from .planning_source_change import read
 
-                return read(
+                value = read(
                     app,
                     principal,
                     call.connection,
@@ -126,6 +132,9 @@ class PlanningOwnerAdapter:
                     call.path.get("request_id", call.path.get("request_key")),
                     by_key=call.operation == "RECOVER_PLAN_SOURCE_CHANGE",
                 )
+                from .owned_business_source_successor import applied_response
+
+                return applied_response(app, principal, call.connection, value)
             if call.operation == "CONFIRM_PLAN_V2":
                 body = ConfirmSuggestion.model_validate(call.payload)
                 return app.confirm(

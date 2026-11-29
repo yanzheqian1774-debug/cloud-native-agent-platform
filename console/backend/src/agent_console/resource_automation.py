@@ -284,6 +284,10 @@ class ResourceAutomation:
                     plan=(
                         ExactReference.model_validate(work.assemblyAdoption["plan"])
                         if work.assemblyAdoption is not None
+                        else ExactReference.model_validate(
+                            work.sourceAdoption["sourcePlan"]
+                        )
+                        if work.sourceAdoption is not None
                         else None
                     ),
                 )

@@ -276,8 +276,36 @@ class CatalogueMultisourceComposition(CatalogueDialogueComposition):
             != predecessor.profile.profile_revision_id,
             "MULTISOURCE_CONFIGURATION_CHANGED",
         )
+        if (
+            self.service.profile.maximum_input_bytes
+            > predecessor.profile.maximum_input_bytes
+        ):
+            from .provider_budget_context_adoption import (
+                require_runtime_byte_transition,
+            )
+
+            current_configuration = configured_limits(
+                self.service.profile,
+                self.service.transport.configuration,
+                self.service.budget,
+            )
+            old_configuration = configured_limits(
+                predecessor.profile,
+                predecessor.transport.configuration,
+                predecessor.budget,
+            )
+            with self.service.budget._connection() as connection:
+                require_runtime_byte_transition(
+                    connection,
+                    self.service.budget,
+                    subject=root.experience.document.subjectId,
+                    account=root.experience.document.accountId,
+                    predecessor=predecessor.profile,
+                    profile=self.service.profile,
+                    old_configuration=old_configuration,
+                    configuration=current_configuration,
+                )
         for key in (
-            "maximum_input_bytes",
             "maximum_output_tokens",
             "total_timeout_seconds",
         ):

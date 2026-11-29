@@ -1368,6 +1368,7 @@ def build_workbench_composition(
                         prepared_resource_services or {},
                         WorkbenchCursorCodec(foundation.continuation_owner.signing_key),
                         workflows,
+                        tools=tool_definition_repository,
                     )
                     if capability_repository is not None
                     else ()

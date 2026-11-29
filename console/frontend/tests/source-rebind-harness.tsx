@@ -1,0 +1,13 @@
+import {createRoot} from 'react-dom/client';
+import {BrowserRouter} from 'react-router-dom';
+import {ConversationJourney} from '../src/problems/ConversationJourney';
+import {I18nProvider} from '../src/i18n/I18nProvider';
+import type {WorkbenchSession} from '../src/api/businessWorkspace';
+import '../src/styles/app.css';
+import '../src/styles/workspace-system.css';
+import '../src/styles/prototype-frame.css';
+import '../src/styles/f3-platform.css';
+const session={principal:{principalId:'human:demo323-approver',tenantId:'s5-323-demo',securityDomain:'isolated-real-demo'},csrfToken:'fixture-csrf',session:{}} as WorkbenchSession;
+const goal={goalId:'same-goal',goalDigest:'f'.repeat(64)};
+const noop=()=>{};
+createRoot(document.getElementById('root')!).render(<BrowserRouter><I18nProvider><ConversationJourney conversation="same-chat" goal={goal} session={session} onActive={noop}/></I18nProvider></BrowserRouter>);

@@ -32,12 +32,24 @@ class DiscoveryLeaf:
 
 V1 = "native-exact-host-policy-set.v1"
 V2 = "native-exact-host-policy-set.v2-test-subjects"
+V3 = "native-exact-host-policy-set.v3-test-subjects-human-only"
 
 
 def validate_leaf_identities(leaves, version):
     if version == V1:
         if len(leaves) != 2 or {leaf.kind for leaf in leaves} != set(LeafKind):
             raise ValueError("HOST_POLICY_SET_TWO_TYPED_LEAVES_REQUIRED")
+        return
+    if version == V3:
+        from agent_console.test_subject_identity import DOMAIN, NAMESPACE, TEST_SUBJECTS
+
+        expected = {(NAMESPACE, DOMAIN, principal) for principal in TEST_SUBJECTS}
+        if (
+            len(leaves) != 3
+            or any(leaf.kind != LeafKind.HUMAN_OWNED for leaf in leaves)
+            or {tuple(leaf.discovery.scope) for leaf in leaves} != expected
+        ):
+            raise ValueError("HOST_POLICY_SET_EXACT_THREE_HUMANS_ONLY_REQUIRED")
         return
     if version != V2:
         raise ValueError("HOST_POLICY_SET_VERSION_INVALID")

@@ -124,11 +124,12 @@ class CapabilityTargets:
 class CapabilityReferences:
     """Reuse each authoritative reader after exact permission checks."""
 
-    def __init__(self, employees, services, workflows=None):
+    def __init__(self, employees, services, workflows=None, tools=None):
         self.employees = employees
         self.services = services
         self.resources = PreparedResourceOwner(services)
         self.workflows = workflows
+        self.tools = tools
 
     def validate(self, call, revision, *, require_published=False):
         principal = OwnerPrincipal(
@@ -157,6 +158,46 @@ class CapabilityReferences:
                 actual_digest = value["digest"]
                 if require_published and value["publicationState"] != "PUBLISHED":
                     raise BusinessCapabilityError("CAPABILITY_MEMBER_NOT_PUBLISHED")
+            elif binding.kind is BindingKind.TOOL:
+                if self.tools is None:
+                    raise BusinessCapabilityError(
+                        "CAPABILITY_MEMBER_ADAPTER_UNAVAILABLE"
+                    )
+                from .tool_definition_authorization import require_tool_grant
+                from .tool_definition_postgres import ToolStorageError
+
+                require_tool_grant(
+                    call,
+                    ExactGrant("TOOL", "READ", f"{ref.resource_id}:{ref.revision_id}"),
+                )
+                try:
+                    value = self.tools.read(
+                        call.connection,
+                        revision.scope,
+                        ref.resource_id,
+                        ref.revision_id,
+                    )
+                    if (value["toolId"], value["revisionId"]) != (
+                        ref.resource_id,
+                        ref.revision_id,
+                    ):
+                        raise BusinessCapabilityError(
+                            "CAPABILITY_MEMBER_VERSION_MISMATCH"
+                        )
+                    if require_published and not self.tools.was_published(
+                        call.connection,
+                        revision.scope,
+                        ref.resource_id,
+                        ref.revision_id,
+                        ref.digest,
+                    ):
+                        raise BusinessCapabilityError("CAPABILITY_MEMBER_NOT_PUBLISHED")
+                except ToolStorageError as exc:
+                    raise BusinessCapabilityError(
+                        "CAPABILITY_REFERENCE_UNAVAILABLE"
+                    ) from exc
+                name = value["record"]["name"]
+                actual_digest = value["digest"]
             elif binding.kind is BindingKind.ONTOLOGY:
                 from dataclasses import asdict
 
@@ -703,9 +744,11 @@ class CapabilityOwner:
         }
 
 
-def capability_operations(repository, employees, services, cursors, workflows=None):
+def capability_operations(
+    repository, employees, services, cursors, workflows=None, *, tools=None
+):
     handler = CapabilityOwner(
-        repository, CapabilityReferences(employees, services, workflows), cursors
+        repository, CapabilityReferences(employees, services, workflows, tools), cursors
     )
     return (
         *preference_operations(),

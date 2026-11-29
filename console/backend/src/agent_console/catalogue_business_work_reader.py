@@ -237,10 +237,7 @@ class CatalogueBusinessWorkReader(OwnedBusinessWorkReader):
         )
         selected = p.selected(r["inputSource"])
         require(
-            r["scope"] == selected.model_dump(mode="json")
-            and (
-                source_digest is None or source_digest == selected.sourceContentDigest
-            ),
+            r["scope"] == selected.model_dump(mode="json"),
             "SOURCE_CHANGED",
         )
         value = PostgresDraftAssistanceRepository._latest(
@@ -429,4 +426,12 @@ class CatalogueBusinessWorkReader(OwnedBusinessWorkReader):
             result = project(self, c, context, result)
         from .owned_resource_assembly import project as project_assembly
 
-        return project_assembly(self, c, context, result, plan)
+        result = project_assembly(self, c, context, result, plan)
+        from .owned_business_source_successor import project as project_source
+
+        result = project_source(self, c, context, result, plan)
+        require(
+            source_digest is None or source_digest == result.scope.sourceContentDigest,
+            "SOURCE_CHANGED",
+        )
+        return result

@@ -61,7 +61,7 @@ async function fixture(page:Page){
   if(path.endsWith('/resource-directory'))return json({subject:'human:tester',scope:{tenantId:'tenant',securityDomain:'domain'},items:[{identity:'workflow:handover',revisionId:'workflow-v1',digest,name:'交接流程',enabled:true,isCurrentPublished:true}],nextCursor:null});
   if(path.endsWith('/business-capabilities')&&route.request().method()==='POST'){state.saves.push(route.request().postDataJSON());return json({state:'DRAFT'})}
   const saved=state.saves.find(item=>path.endsWith('/revisions/'+encodeURIComponent(item.revision.revision_id)));
-  if(saved)return json({revision:saved.revision,members,digest,aggregateVersion:saved.expectedVersion+1,headRevisionId:saved.revision.revision_id,publishedRevisionId:null,currentDraftRevisionId:saved.revision.revision_id,state:'DRAFT',executionAuthorized:false});
+  if(saved)return json({revision:saved.revision,members:[...members,...saved.revision.bindings.filter(item=>String(item.kind)==='TOOL').map(item=>({kind:'TOOL',resourceId:item.reference.resource_id,revisionId:item.reference.revision_id,digest:item.reference.digest,name:'日期核对'}))],digest,aggregateVersion:saved.expectedVersion+1,headRevisionId:saved.revision.revision_id,publishedRevisionId:null,currentDraftRevisionId:saved.revision.revision_id,state:'DRAFT',executionAuthorized:false});
   if(path.endsWith('/publication-preview'))return json({capabilityId:'handover',revisionId:'r2',revisionDigest:digest,aggregateVersion:2,impactDigest:'b'.repeat(64),fieldChanges:[{field:'outputs',before:'说明',after:'缺项清单及对应原文'}],bindingChanges:[],previousPublishedRevisionId:'r1',automaticReferenceUpdates:false,executionAuthorized:false});
   if(path.endsWith('/publication')){
    expect(route.request().headers()['x-csrf-token']).toBe('csrf-test');state.writes.push(route.request().postDataJSON());
@@ -79,7 +79,7 @@ async function fixture(page:Page){
 test('capability catalogue and detail preserve fixed facts at desktop and mobile',async({page},info)=>{
  const state=await fixture(page);await page.goto('/capabilities?returnConversation=original');await page.getByRole('button',{name:'查看详情',exact:true}).click();
  await expect(page.getByRole('heading',{name:revision.title,exact:true})).toBeVisible();await expect(page.getByText(revision.outputs,{exact:true})).toBeVisible();
- await page.getByText('查看数字人与资源组成',{exact:true}).click();await page.getByText('查看固定引用',{exact:true}).click();await expect(page.locator('.capability-binding').getByText('worker-v1',{exact:true})).toBeVisible();
+ await page.getByText('查看版本依据',{exact:true}).click();await expect(page.locator('.capability-binding').getByText('worker-v1',{exact:true})).toBeVisible();
  await expect(page.getByRole('link',{name:'返回原会话'})).toHaveAttribute('href','/work?conversation=original');
  for(const width of [1280,390]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);await page.screenshot({path:info.outputPath(`capability-${width}.png`),fullPage:true})}
  expect(state.writes).toEqual([]);
@@ -112,7 +112,7 @@ test('editing appends a successor with the exact prior revision and expected ver
 });
 
 test('fixed employee navigation returns to the same capability revision and conversation',async({page})=>{
- const state=await fixture(page);await page.goto('/capabilities?capability=handover&revision=r2&returnConversation=original');await page.getByText('查看数字人与资源组成',{exact:true}).click();
+ const state=await fixture(page);await page.goto('/capabilities?capability=handover&revision=r2&returnConversation=original');
  const target=new URL((await page.locator('.capability-binding').getByRole('link',{name:'交接核对助手',exact:true}).getAttribute('href'))!,page.url());expect(target.searchParams.get('employeeDefinitionRevisionId')).toBe('worker-v1');expect(target.searchParams.get('employeeDefinitionDigest')).toBe(digest);
  await page.locator('.capability-binding').getByRole('link',{name:'交接核对助手',exact:true}).click();await page.getByRole('link',{name:'返回业务能力详情',exact:false}).click();await expect(page.getByRole('heading',{name:revision.title,exact:true})).toBeVisible();expect(new URL(page.url()).searchParams.get('revision')).toBe('r2');expect(new URL(page.url()).searchParams.get('digest')).toBe(digest);await expect(page.getByRole('link',{name:'返回原会话',exact:true})).toHaveAttribute('href','/work?conversation=original');expect(state.writes).toHaveLength(0);expect(state.saves).toHaveLength(0);
 });
@@ -435,7 +435,7 @@ test('catalogue requests combined owner filters and restores saved domain',async
 
 test('home origin survives a nested fixed employee visit',async({page})=>{
  const state=await fixture(page);await page.goto('/capabilities?capability=handover&revision=r2&returnHome=1');
- await page.locator('.capability-fixed-table').getByRole('link',{name:'交接核对助手',exact:true}).click();
+ await page.locator('.capability-assembly').getByRole('link',{name:'交接核对助手',exact:true}).click();
  await page.getByRole('link',{name:'返回业务能力详情',exact:false}).click();
  await expect(page.getByRole('link',{name:'返回工作台',exact:true})).toHaveAttribute('href','/dashboard');
  expect(new URL(page.url()).searchParams.get('revision')).toBe('r2');
@@ -467,7 +467,7 @@ for(const mode of ['exact','prefixed','denied','mismatch','digest-mismatch'] as 
  page.on('request',r=>{reads.push(new URL(r.url()).pathname);if(r.method()!=='GET')writes.push(r.url())});
  await page.route('**/resource-directory/runtime/runtime/runtime-v1',route=>route.fulfill(mode==='denied'?{status:404,json:{reasonCode:'NOT_FOUND'}}:{json:{schemaVersion:'workbench-operation.v1',result:{kind:'runtime',identity:'runtime',name:'旧版隔离运行环境',subject:'human:tester',scope:{tenantId:'tenant',securityDomain:'domain'},revision:{revisionId:mode==='mismatch'?'runtime-v2':'runtime-v1',digest:mode==='prefixed'?'sha256:'+digest:mode==='digest-mismatch'?'b'.repeat(64):digest,state:'PUBLISHED',content:{provider:'NATIVE_KUBERNETES',resources:{cpuRequest:'250m',cpuLimit:'500m',memoryRequest:'256Mi',memoryLimit:'1Gi'},isolation:'NAMESPACE',stateMode:'STATELESS',sessionAffinity:'NONE',secretReferences:[],openClawPackageRef:null}}},continuationIds:[]}}));
  await page.goto('/capabilities?capability=handover&revision=r2&returnHome=1&returnConversation=original');
- await page.locator('.capability-fixed-table').getByRole('link',{name:'旧版隔离运行环境',exact:true}).click();
+ await page.locator('.capability-assembly').getByRole('link',{name:'旧版隔离运行环境',exact:true}).click();
  await expect(page).toHaveURL(/runtime-profiles/);
  if(mode==='exact'||mode==='prefixed'){
   await expect(page.getByRole('heading',{name:'旧版隔离运行环境',exact:true})).toBeVisible();await expect(page.getByText('250m / 500m',{exact:true})).toBeVisible();
@@ -832,4 +832,44 @@ test('capability fixes a readable published ontology without changing employee m
  expect(state.saves[0].revision.bindings.filter(b=>b.kind==='EMPLOYEE')).toEqual(revision.bindings);
  expect(state.saves[0].revision.bindings.find(b=>String(b.kind)==='ONTOLOGY')?.reference).toEqual({resource_id:'rules',revision_id:'published-r1',digest:'c'.repeat(64)});
  expect(state.writes).toHaveLength(0);expect(state.sources).toHaveLength(0);
+});
+
+// Controlled owner API responses: this does not exercise Main or execute a Tool.
+test('fixed tool selection saves its published tuple and returns to the originating activity',async({page},info)=>{
+ const state=await fixture(page);
+ const tool={toolId:'tool:dates',revisionId:'tool-revision:3',digest,aggregateVersion:3,draftRevisionId:null,publishedRevisionId:'tool-revision:3',record:{name:'日期核对',purpose:'只读核对日期字段',state:'DRAFT'},executionAuthorized:false};
+ await page.route('**/tool-definitions/candidates',route=>route.fulfill({json:{schemaVersion:'workbench-operation.v1',result:{items:[tool,{...tool,toolId:'draft-only',publishedRevisionId:null}],complete:true,executionAuthorized:false}}}));
+ const back='/business-processes?'+new URLSearchParams({process:'process:procurement',revision:'process-revision:2',digest,activity:'A02'});
+ await page.goto('/capabilities?'+new URLSearchParams({capability:'handover',revision:'r2',businessProcessReturn:back}));
+ await page.getByRole('button',{name:'修改能力',exact:true}).click();
+ const form=page.getByRole('form',{name:'业务能力编辑'});await form.getByLabel('资源类别').selectOption('TOOL');
+ await form.getByLabel('已发布资源',{exact:true}).selectOption({label:'日期核对'});
+ await expect(form.getByLabel('已发布资源').locator('option')).toHaveCount(2);
+ await form.getByLabel('本次承担什么职责').fill('核对交接日期，不补造缺失日期');await form.getByRole('button',{name:'加入能力组成'}).click();
+ await form.getByRole('button',{name:'保存草稿',exact:true}).click();await expect(page.getByRole('heading',{name:revision.title,exact:true})).toBeVisible();
+ await expect.poll(()=>state.saves.length).toBe(1);await expect(form).toHaveCount(0);expect(state.saves[0].revision.bindings.at(-1)).toEqual({kind:'TOOL',reference:{resource_id:tool.toolId,revision_id:tool.revisionId,digest},purpose:'核对交接日期，不补造缺失日期'});
+ await expect(page.getByRole('link',{name:'返回流程活动',exact:true})).toHaveAttribute('href',back);
+ const assembly=page.getByRole('region',{name:'本版本固定的分工与资源'});await expect(assembly).toContainText('日期核对');
+ for(const width of [1280,390]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);await page.screenshot({path:info.outputPath('assembly-'+width+'.png'),fullPage:true})}
+ await page.getByRole('button',{name:'查看变更与发布影响'}).click();await expect(page.getByRole('region',{name:'发布变更确认'})).toBeVisible();expect(state.writes).toHaveLength(0);expect(state.work.writes).toHaveLength(0);
+});
+
+test('activity capability employee nested return preserves exact original activity',async({page})=>{
+ const state=await fixture(page),process={resource_id:'process-one',revision_id:'process-v1',digest};
+ const source='/business-processes?'+new URLSearchParams({process:process.resource_id,revision:process.revision_id,digest,activity:'A02'});
+ const activity={activity_id:'A02',name:'核对交接责任',responsible_role:'采购专员',inputs:['交接说明'],outputs:['缺项清单'],completion_conditions:['逐条引用'],human_boundary:'负责人确认'};
+ await page.route('**/api/workbench/v1/business-processes/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  const json=(result:unknown)=>route.fulfill({json:{schemaVersion:'workbench-operation.v1',result}});
+  if(path.endsWith('/capability-relations'))return json({items:[{relationId:'relation-one',relationRevisionId:'relation-v1',relationVersion:1,isCurrentRelationRevision:true,record:{relation_type:'SUPPORTS_ACTIVITY',process,capability:{resource_id:'handover',revision_id:'r2',digest},activity_ids:['A02'],coverage_description:'核对责任和回退安排'},processName:'采购交接流程',capabilityTitle:revision.title,activities:[{activityId:'A02',name:activity.name}],recordedAt:'2026-11-29'}],nextCursor:null});
+  if(path.endsWith('/editor-access'))return route.fulfill({status:403,json:{reasonCode:'READ_ONLY'}});
+  return json({objectId:process.resource_id,revisionId:process.revision_id,digest,record:{content:{name:'采购交接流程',domain_id:'d1',group_id:'g1',activities:[activity],handoffs:[]},architectureReference:{revisionId:'architecture-v1',digest}},architecture:{revisionId:'architecture-v1',digest,record:{content:{domains:[{domain_id:'d1',name:'采购管理',band:'CORE'}],groups:[{group_id:'g1',domain_id:'d1',name:'供应商管理'}]}}}});
+ });
+ await page.goto(source);await expect(page.getByRole('heading',{name:activity.name,exact:true})).toBeVisible();
+ await page.getByRole('link',{name:revision.title,exact:true}).click();await expect(page.getByRole('heading',{name:revision.title,exact:true})).toBeVisible();
+ await page.locator('.capability-binding').getByRole('link',{name:'交接核对助手',exact:true}).click();
+ await page.getByRole('link',{name:'返回业务能力详情',exact:false}).click();
+ await expect(page.getByRole('link',{name:'返回流程活动',exact:true})).toHaveAttribute('href',source);await page.getByRole('link',{name:'返回流程活动',exact:true}).click();
+ await expect(page).toHaveURL(new RegExp('activity=A02'));await expect(page.getByRole('heading',{name:activity.name,exact:true})).toBeVisible();
+ expect(state.writes).toHaveLength(0);expect(state.saves).toHaveLength(0);expect(state.work.writes).toHaveLength(0);
 });

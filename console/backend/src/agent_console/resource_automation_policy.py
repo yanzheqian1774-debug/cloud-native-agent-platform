@@ -4,8 +4,9 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .authority_contracts import (
     AuthenticationSource,
@@ -55,8 +56,19 @@ class AutomationPolicy(BaseModel):
         path = Path(path)
         if not path.is_absolute():
             raise AuthorityError("RESOURCE_POLICY_CONFIGURATION_INVALID")
-        policy = cls.model_validate_json(path.read_text())
-        if policy.schemaVersion != "resource-preparation-policy.v1" or not (
+        raw = json.loads(path.read_text())
+        model = (
+            SourceRebindAutomationPolicy
+            if isinstance(raw, dict)
+            and raw.get("schemaVersion")
+            == "resource-preparation-policy.v2-source-rebind"
+            else cls
+        )
+        policy = model.model_validate(raw)
+        if policy.schemaVersion not in {
+            "resource-preparation-policy.v1",
+            "resource-preparation-policy.v2-source-rebind",
+        } or not (
             policy.credentialPath.is_absolute() and policy.kubeconfigPath.is_absolute()
         ):
             raise AuthorityError("RESOURCE_POLICY_CONFIGURATION_INVALID")
@@ -149,3 +161,38 @@ def source_digest(content):
 
     validate_data(source)
     return digest
+
+
+class SourceRebindAuthority(BaseModel):
+    """Explicit configured capability; ordinary resource v1 cannot issue REVISE."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    namespace: Literal["s5-323-demo"]
+    securityDomain: Literal["isolated-real-demo"]
+    subjects: tuple[str, ...] = Field(min_length=1, max_length=3)
+    ownedPolicyDigests: tuple[str, ...] = Field(min_length=1, max_length=3)
+    authorizationBasisDigests: tuple[str, ...] = Field(min_length=1, max_length=16)
+    expiresAt: datetime
+
+    @model_validator(mode="after")
+    def closed(self):
+        import re
+
+        from .test_subject_identity import TEST_SUBJECTS
+
+        if (
+            not set(self.subjects) <= set(TEST_SUBJECTS)
+            or len(set(self.subjects)) != len(self.subjects)
+            or self.expiresAt.tzinfo is None
+            or any(
+                re.fullmatch(r"[a-f0-9]{64}", v) is None
+                for v in (*self.ownedPolicyDigests, *self.authorizationBasisDigests)
+            )
+        ):
+            raise ValueError("SOURCE_REBIND_POLICY_INVALID")
+        return self
+
+
+class SourceRebindAutomationPolicy(AutomationPolicy):
+    schemaVersion: Literal["resource-preparation-policy.v2-source-rebind"]
+    sourceRebind: SourceRebindAuthority

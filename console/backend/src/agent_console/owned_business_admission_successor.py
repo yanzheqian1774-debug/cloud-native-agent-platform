@@ -26,6 +26,25 @@ def read_exact(c, identity, tenant, domain, subject, *, expected_digest=None, se
     from .task_identity_continuity import lock_owner_generation
 
     lock_owner_generation(c)
+    from .owned_business_source_successor import PREFIX as SOURCE_PREFIX
+
+    if isinstance(identity, str) and identity.startswith(SOURCE_PREFIX):
+        from .owned_business_source_successor import read_exact as read_source
+
+        try:
+            return read_source(
+                c,
+                identity,
+                tenant,
+                domain,
+                subject,
+                expected_digest=expected_digest,
+                seen=seen,
+            )
+        except AuthorityError:
+            raise
+        except (KeyError, TypeError, ValueError) as exc:
+            raise AuthorityError("OWNED_SOURCE_SUCCESSOR_FACT_CORRUPT") from exc
     try:
         return _read_exact(
             c,

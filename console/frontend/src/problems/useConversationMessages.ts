@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {readWorkbenchSession,type WorkbenchSession} from '../api/businessWorkspace';
 import {conversationRequest,readCapabilityConversationContext,readConversationMessages,readConversationWorkLinks,type PrivateConversation,type PrivateMessage} from '../api/privateConversation';
 import {conversationScope} from './conversationViewState';
+import {isRestoredCompleteMessagePage,isCompleteMessageObservation} from './conversationMessageRouting';
 import {clearMessagePosition,readMessagePosition,saveMessagePosition,type MessagePosition} from './conversationMessagePosition';
 
 function ordered(messages:PrivateMessage[]){return [...new Map(messages.map(message=>[message.message_id,message])).values()].sort((a,b)=>a.sequence-b.sequence||a.message_id.localeCompare(b.message_id))}
@@ -43,7 +44,7 @@ export function useConversationMessages(id:string|null,session:WorkbenchSession,
    if(value.conversation?.conversation_id!==id||!Array.isArray(value.messages)||typeof value.page?.hasMore!=='boolean'||value.page.hasMore&&!value.page.nextCursor)throw Error('CONVERSATION_RESPONSE_MISMATCH');
    messageCursors.current.clear();const resume=('resumeCursor' in value.page?value.page.resumeCursor:null)??position?.cursor;
    if(resume)for(const message of value.messages)messageCursors.current.set(message.message_id,String(resume));
-   setData({conversation:value.conversation,messages:pagedHistory?ordered(value.messages):value.messages,links:pagedHistory?[]:(result as PrivateConversation).links});setMessageVersion(value.conversation.version);setPage(value.page);setRestoredAnchor(pagedHistory?position:null);setHistoricalPage(pagedHistory&&Boolean(position));
+   setData({conversation:value.conversation,messages:pagedHistory?ordered(value.messages):value.messages,links:pagedHistory?[]:(result as PrivateConversation).links});setMessageVersion(value.conversation.version);setPage(value.page);setRestoredAnchor(pagedHistory?position:null);setHistoricalPage(pagedHistory&&Boolean(position)&&!isRestoredCompleteMessagePage(value,position!.messageId));
    if(pagedHistory){void reloadLinks();void reloadCapability()}else{setLinksReady(true);setCapabilityReady(true);setCapabilityVersion(value.conversation.version);setCapabilityMessage([...value.messages].reverse().find(message=>message.kind==='SOURCE'&&message.facts?.source?.kind==='CAPABILITY')??null)}
   }catch(reason){if(!controller.signal.aborted&&mounted.current&&token===epoch.current){if((reason as {status?:number}).status===401)clear();else setData(null);setError(String(reason))}}
  },[id,verify,reloadLinks,reloadCapability,clear,pagedHistory]);
@@ -68,5 +69,5 @@ export function useConversationMessages(id:string|null,session:WorkbenchSession,
   void Promise.resolve().then(()=>{if(mounted.current&&!invalid.current&&epoch.current===startingEpoch)return refreshCurrent()});
   return()=>{mounted.current=false;invalid.current=true;generation.current++;latest.current?.abort();links.current?.abort();older.current?.abort();capability.current?.abort();window.removeEventListener('workbench-session-expired',expired)};
  },[refreshCurrent,clear]);
- return {data,error,load,refreshCurrent,capabilityMessage,capabilityReady,capabilityNotice,reloadCapability,completeMessages:!historicalPage&&!page.hasMore&&messageVersion===capabilityVersion,more,reloadLinks,rememberAnchor,restoredAnchor,historicalPage,hasMore:page.hasMore,olderBusy,olderError,linksReady,linksNotice};
+ return {data,error,load,refreshCurrent,capabilityMessage,capabilityReady,capabilityNotice,reloadCapability,completeMessages:isCompleteMessageObservation(historicalPage,page.hasMore,messageVersion,capabilityVersion,data?.conversation.version),more,reloadLinks,rememberAnchor,restoredAnchor,historicalPage,hasMore:page.hasMore,olderBusy,olderError,linksReady,linksNotice};
 }

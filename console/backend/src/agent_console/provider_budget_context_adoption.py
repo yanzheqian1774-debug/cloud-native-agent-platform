@@ -634,3 +634,147 @@ def _read_context(c, owner, row, value):
         "contextDigest": row["digest"],
         "basis": basis.model_dump(mode="json"),
     }
+
+
+def require_runtime_byte_transition(
+    c,
+    owner,
+    *,
+    subject,
+    account,
+    predecessor,
+    profile,
+    old_configuration,
+    configuration,
+):
+    """Read one real bounded v2 funding fact for this cold composition, no issuance.
+
+    Subject-set forks may use only their already trusted configured ADOPTED
+    policy's exact donor. That configuration is not an invocation grant; per-call
+    subject issuance/current READ/BIND/INVOKE remain the existing owner checks.
+    """
+    from .authority_configuration import StaticAuthorityGeneration
+    from .grant_administration_application import GenerationAuthorizationReader
+    from .provider_budget_context_successor import BoundedAdoptionV2, parse_runtimes
+    from .provider_budget_extension import require as extension
+    from .provider_budget_subject_basis import (
+        ACCOUNTS,
+        AdoptedSource,
+        AutomaticSubjectPolicy,
+        parse_subject_policy,
+    )
+
+    require(
+        predecessor.maximum_input_bytes == 16384
+        and profile.maximum_input_bytes == 65536
+        and owner.profile == profile,
+        "COLD_BYTE_CAP_PROFILE_CHANGED",
+    )
+    value = extension(c, owner, lock=True)
+    require(value is not None and available(c), "COLD_BYTE_CAP_NOT_ADOPTED")
+    marker(c, owner)
+    activation = activation_row(c, owner)
+    selected = getattr(owner, "subject_basis_policy", None)
+    policy = None
+    if selected is not None:
+        policy_pin = PinnedFile.model_validate(selected)
+        policy = parse_subject_policy(policy_pin.read())
+        generation = getattr(owner, "subject_basis_generation", None)
+        authorization = getattr(owner, "subject_basis_authorization", None)
+        require(
+            isinstance(generation, StaticAuthorityGeneration)
+            and isinstance(authorization, GenerationAuthorizationReader)
+            and authorization.generation is generation
+            and isinstance(policy, AutomaticSubjectPolicy)
+            and isinstance(policy.source, AdoptedSource)
+            and subject in ACCOUNTS
+            and policy.accounts[subject] == account == ACCOUNTS[subject]
+            and (policy.namespace, policy.securityDomain) == scope(owner)[:2]
+            and policy.configurationDigest == _digest(configuration)
+            and policy.selection.model_dump(mode="json") == owner.budget_extension
+            and policy.activationDigest == activation["digest"]
+            and (policy.modelId, policy.modelRevision, policy.modelDigest)
+            == (
+                profile.binding.resource_id,
+                profile.binding.revision_id,
+                profile.binding.digest,
+            )
+            and (policy.profileRevision, policy.profileDigest)
+            == (profile.profile_revision_id, profile.profile_digest),
+            "COLD_BYTE_CAP_SUBJECT_POLICY_CHANGED",
+        )
+        active = c.execute(
+            "SELECT generation,generation_digest,recovery_epoch FROM authorization_admin.active_generation "
+            "WHERE singleton=true FOR SHARE"
+        ).fetchone()
+        require(
+            active is not None
+            and (
+                active["generation"],
+                active["generation_digest"],
+                active["recovery_epoch"],
+            )
+            == (generation.generation, generation.digest, authorization.recovery_epoch),
+            "COLD_BYTE_CAP_GENERATION_CHANGED",
+        )
+        command_key = policy.source.predecessor.commandId
+        rows = c.execute(
+            "SELECT record,digest,prepared_at,expires_at,subject_id,authorization_digest,configuration_digest,extension_id FROM "
+            "draft_provider_budget.extension_context_adoptions WHERE namespace=%s "
+            "AND security_domain=%s AND ledger_id=%s AND extension_id=%s "
+            "AND command_id=%s FOR SHARE",
+            (*scope(owner), value.extensionId, command_key),
+        ).fetchall()
+    else:
+        # The original single subject may read its own funding fact. An
+        # unconfigured other actor cannot borrow the reviewer's root record.
+        rows = c.execute(
+            "SELECT record,digest,prepared_at,expires_at,subject_id,authorization_digest,configuration_digest,extension_id FROM "
+            "draft_provider_budget.extension_context_adoptions WHERE namespace=%s "
+            "AND security_domain=%s AND ledger_id=%s AND extension_id=%s "
+            "AND subject_id=%s AND configuration_digest=%s "
+            "AND record->>'schemaVersion'='provider-budget-context-adoption.v2' FOR SHARE",
+            (*scope(owner), value.extensionId, subject, _digest(configuration)),
+        ).fetchall()
+    require(len(rows) == 1, "COLD_BYTE_CAP_NOT_ADOPTED")
+    row = rows[0]
+    record = row["record"]
+    command = parse_command(record["command"])
+    now = c.execute("SELECT clock_timestamp() now").fetchone()["now"]
+    require(
+        isinstance(command, BoundedAdoptionV2)
+        and record["schemaVersion"] == record_schema(command)
+        and row["digest"] == _digest(record)
+        and row["subject_id"] == command.subjectId
+        and row["authorization_digest"] == command.authorizationDigest
+        and row["configuration_digest"] == command.basis().configurationDigest
+        and row["extension_id"] == value.extensionId
+        and row["prepared_at"] == datetime.fromisoformat(record["preparedAt"])
+        and row["prepared_at"] <= now < row["expires_at"] == command.expiresAt
+        and command.oldConfiguration.model_dump() == old_configuration
+        and command.newConfiguration.model_dump() == configuration,
+        "COLD_BYTE_CAP_RECORD_CHANGED",
+    )
+    if policy is None:
+        require(command.subjectId == subject, "COLD_BYTE_CAP_SUBJECT_CHANGED")
+    else:
+        donor = policy.source.predecessor
+        require(
+            donor.recordDigest == row["digest"]
+            and donor.record.read() == record
+            and command.authorizationDigest == policy.rootAuthorizationDigest
+            and command.originalAuthorizationEvidence
+            == policy.originalAuthorizationEvidence
+            and command.selection == policy.selection
+            and policy.notBefore <= now < policy.expiresAt <= command.expiresAt,
+            "COLD_BYTE_CAP_SUBJECT_DONOR_CHANGED",
+        )
+    old, _old_cfg, _old_budget, new, _new_cfg, _new_budget = parse_runtimes(
+        command, command.oldRuntime.read(), command.newRuntime.read()
+    )
+    require(old == predecessor and new == profile, "COLD_BYTE_CAP_RUNTIME_CHANGED")
+    validate_command(c, owner, command, value, activation)
+    evidence = runtime_evidence(c, owner, command, value)
+    require(evidence == record["evidence"], "COLD_BYTE_CAP_EVIDENCE_CHANGED")
+    # All checks use the same caller transaction; no prepare/adopt/grant/call.
+    return record

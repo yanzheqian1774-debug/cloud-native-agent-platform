@@ -4,9 +4,10 @@
 import json
 from copy import deepcopy
 from datetime import UTC, datetime
+from typing import Literal
 
 from psycopg.types.json import Jsonb
-from pydantic import Field
+from pydantic import Field, model_serializer, model_validator
 
 from .cost_execution_revision import (
     DELIVERY_SYNTHETIC_ONLY,
@@ -35,6 +36,12 @@ from .planning_source_reference import approved_source, is_source_boundary
 from .resource_use_domain import canonical_digest, stable_id
 
 
+class SourceChangeMessage(Immutable):
+    conversation_id: Identity
+    goal_id: Identity | None = None
+    message_id: Identity
+
+
 class SourceChangeRequest(Immutable):
     plan_version: int = Field(ge=1)
     plan_digest: str = Field(pattern="^[a-f0-9]{64}$")
@@ -45,6 +52,36 @@ class SourceChangeRequest(Immutable):
     idempotency_key: Identity
     new_target: ProblemTarget | None = None
     criterion_revision_map: dict[str, str] = Field(default_factory=dict, max_length=128)
+    change_origin: SourceChangeMessage | None = None
+    criteria_rebind: Literal["SAME_MEANING_SOURCE_V1"] | None = None
+    confirmed_difference_digest: str | None = Field(
+        default=None, pattern="^[a-f0-9]{64}$"
+    )
+
+    @model_serializer(mode="wrap")
+    def legacy_bytes(self, handler):
+        value = handler(self)
+        for key in ("criteria_rebind", "confirmed_difference_digest", "change_origin"):
+            if value.get(key) is None:
+                value.pop(key, None)
+        return value
+
+    @model_validator(mode="after")
+    def exact_rebind(self):
+        if (
+            (
+                self.confirmed_difference_digest is not None
+                or self.change_origin is not None
+            )
+            and self.criteria_rebind is None
+        ) or (
+            self.criteria_rebind
+            and (
+                not self.change_origin or self.new_target or self.criterion_revision_map
+            )
+        ):
+            raise ValueError("SOURCE_REBIND_DERIVED_TARGET_REQUIRED")
+        return self
 
 
 def source_content(c, scope, authority, principal, ref, *, historical=False):
@@ -93,7 +130,18 @@ def validate_data(source):
         raise PlanningError("SOURCE_CHANGE_SOURCE_INVALID") from exc
 
 
-def criterion_impacts(app, principal, c, old, target, source, mapping):
+def criterion_impacts(
+    app,
+    principal,
+    c,
+    old,
+    target,
+    source,
+    mapping,
+    *,
+    source_reference=None,
+    predecessor_reference=None,
+):
     app.validate_target(principal, target, c)
     changed_target = target != old.target
     if changed_target and target.problem != old.target.problem:
@@ -123,6 +171,19 @@ def criterion_impacts(app, principal, c, old, target, source, mapping):
                 cb.pop(key, None)
             ca["applicability"].pop("sourceContentDigest", None)
             cb["applicability"].pop("sourceContentDigest", None)
+            if source_reference is not None:
+                left_ref = ca["applicability"].get("sourceReference")
+                right_ref = cb["applicability"].get("sourceReference")
+                if left_ref is not None or right_ref is not None:
+                    if (left_ref, right_ref) != (
+                        predecessor_reference,
+                        source_reference,
+                    ):
+                        raise PlanningConflict(
+                            "SOURCE_CHANGE_CRITERION_SOURCE_MISMATCH"
+                        )
+                    ca["applicability"].pop("sourceReference", None)
+                    cb["applicability"].pop("sourceReference", None)
             if ca != cb:
                 raise PlanningConflict("SOURCE_CHANGE_CRITERION_MEANING_CHANGED")
     elif changed_target:
@@ -134,7 +195,11 @@ def criterion_impacts(app, principal, c, old, target, source, mapping):
             app.scope(principal), identity, authorized=True, connection=c
         )
         pinned = criterion.applicability.get("sourceContentDigest")
-        if pinned and pinned != digest:
+        wrong_reference = source_reference is not None and (
+            criterion.applicability.get("sourceReference") is not None
+            and criterion.applicability["sourceReference"] != source_reference
+        )
+        if (pinned and pinned != digest) or wrong_reference:
             impacts.append(
                 {
                     "criterionRevisionId": identity,
@@ -145,6 +210,10 @@ def criterion_impacts(app, principal, c, old, target, source, mapping):
 
 
 def preview(app, principal, c, identity, request):
+    if request.criteria_rebind:
+        from .owned_business_source_successor import preview_rebind
+
+        return preview_rebind(app, principal, c, identity, request)
     scope = app.scope(principal)
     result = app.repository.read_plan(c, scope, identity, request.plan_version)
     plan = ConfirmedPlanRevision.model_validate(result["plan"])
@@ -175,13 +244,35 @@ def preview(app, principal, c, identity, request):
     )
     if before.get("schemaVersion") != after.get("schemaVersion"):
         raise PlanningConflict("SOURCE_CHANGE_SCHEMA_INCOMPATIBLE")
+    document_successor = None
     if after.get("schemaVersion") == "document-review-source.v1":
-        raise PlanningConflict("DOCUMENT_SOURCE_SUCCESSOR_NOT_SUPPORTED")
+        owner = getattr(app, "source_change_owner", None)
+        if owner is None:
+            raise PlanningConflict("DOCUMENT_SOURCE_SUCCESSOR_NOT_SUPPORTED")
+        from .owned_business_source_successor import preview as preview_document
+
+        document_successor = preview_document(
+            owner, app.source_change_context, c, plan, request, before, after
+        )
     validate_data(before)
     validate_data(after)
     target = request.new_target or plan.semantics.target
     impacts = criterion_impacts(
-        app, principal, c, plan.semantics, target, after, request.criterion_revision_map
+        app,
+        principal,
+        c,
+        plan.semantics,
+        target,
+        after,
+        request.criterion_revision_map,
+        **(
+            {
+                "source_reference": request.new_source.model_dump(mode="json"),
+                "predecessor_reference": request.old_source.model_dump(mode="json"),
+            }
+            if document_successor
+            else {}
+        ),
     )
     # Schema compatibility does not change metric/period/date business meaning.
     stable = (
@@ -210,6 +301,11 @@ def preview(app, principal, c, identity, request):
         "schema": after["schemaVersion"],
         "contentChanged": before != after,
         "criterionImpacts": impacts,
+        **(
+            {"documentSourceSuccessor": document_successor}
+            if document_successor
+            else {}
+        ),
         "executionReady": False,
         "automaticModelCalls": 0,
         "automaticRuns": 0,
@@ -221,7 +317,13 @@ def preview(app, principal, c, identity, request):
     }
 
 
-def prepare(app, principal, identity, request, *, policy_basis=None):
+def prepare(app, principal, identity, request, *, policy_basis=None, _rebind=None):
+    if request.criteria_rebind:
+        if policy_basis is not None:
+            raise PlanningError("SOURCE_REBIND_HUMAN_CONFIRMATION_REQUIRED")
+        from .owned_business_source_successor import apply_rebind
+
+        return apply_rebind(app, principal, identity, request)
     if (
         policy_basis is None and not principal.principal_id.startswith("human:")
     ) or not request.reason.strip():
@@ -235,6 +337,8 @@ def prepare(app, principal, identity, request, *, policy_basis=None):
             raise PlanningError("SOURCE_CHANGE_POLICY_SUBJECT_MISMATCH")
     scope = app.scope(principal)
     payload = {"proposal_id": identity, **request.model_dump(mode="json")}
+    if _rebind is not None:
+        payload["sourceCriteriaRebind"] = _rebind
     payload_digest = (
         canonical_digest([payload, policy_basis.record(actor)])
         if policy_basis
@@ -323,6 +427,25 @@ def prepare(app, principal, identity, request, *, policy_basis=None):
                     "selected"
                 ) == request.old_source.model_dump(mode="json"):
                     r["selected"] = request.new_source.model_dump(mode="json")
+            if evidence.get("documentSourceSuccessor"):
+                selected_scope = evidence["documentSourceSuccessor"]["scope"]
+                allowed = {
+                    "EMPLOYEE": selected_scope["employees"],
+                    "AGENT": selected_scope["agents"],
+                    "SKILL": selected_scope["skills"],
+                    "RUNTIME": selected_scope["runtimes"],
+                }
+                for requirement in semantics["requirements"]:
+                    refs = allowed.get(requirement["kind"])
+                    if refs is not None and requirement.get("selected") not in refs:
+                        # This is still a separately confirmed planning proposal,
+                        # never a grant or a silently modified published employee.
+                        requirement["selected"] = refs[0] if len(refs) == 1 else None
+                from .owned_ontology_successor import MARKER
+
+                semantics["boundaries"] = [
+                    v for v in semantics["boundaries"] if not v.startswith(MARKER)
+                ]
             if request.new_target:
                 semantics["target"] = request.new_target.model_dump(mode="json")
                 for task in semantics["tasks"]:
@@ -377,6 +500,7 @@ def prepare(app, principal, identity, request, *, policy_basis=None):
                 else {}
             ),
             "executionStarted": False,
+            **({"sourceCriteriaRebind": _rebind} if _rebind else {}),
         }
         c.execute(
             "INSERT INTO workflow_planning.source_changes VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
@@ -420,7 +544,11 @@ def read(app, principal, c, identity, request_id, *, by_key=False):
         raise PlanningError("SOURCE_CHANGE_NOT_FOUND")
     value = row["record"]
     spec = SourceChangeRequest.model_validate(
-        {k: v for k, v in value["request"].items() if k != "proposal_id"}
+        {
+            k: v
+            for k, v in value["request"].items()
+            if k not in {"proposal_id", "sourceCriteriaRebind"}
+        }
     )
     base = app.repository.read_plan(
         c, app.scope(principal), identity, spec.plan_version
@@ -468,7 +596,11 @@ def validate_confirmation(app, principal, c, proposal):
     if confirmed:
         return
     spec = SourceChangeRequest.model_validate(
-        {k: v for k, v in value["request"].items() if k != "proposal_id"}
+        {
+            k: v
+            for k, v in value["request"].items()
+            if k not in {"proposal_id", "sourceCriteriaRebind"}
+        }
     )
     _, evidence = preview(
         app,

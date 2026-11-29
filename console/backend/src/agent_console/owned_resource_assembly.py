@@ -654,6 +654,11 @@ def prepared_binding(owner, c, context, command, preparation):
 
     No latest/admission-wide lookup. Legacy scopes keep their original read path.
     """
+    from .owned_business_source_successor import prepared_binding as source_binding
+
+    changed_source = source_binding(owner, c, context, command, preparation)
+    if changed_source is not None:
+        return changed_source
     try:
         base = owner.work(c, context, preparation.semantics.target.problem)
     except AuthorityError as exc:

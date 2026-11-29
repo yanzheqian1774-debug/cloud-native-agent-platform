@@ -1,4 +1,4 @@
-import type {PrivateConversation,PrivateMessage} from '../api/privateConversation';
+import type {PrivateConversation,PrivateMessage,ConversationMessagePage} from '../api/privateConversation';
 
 /** A retained model relation is not an owner acceptance or execution receipt. */
 export function hasSavedCurrentQuestionRelation(message:PrivateMessage,messages:PrivateMessage[]){
@@ -20,4 +20,21 @@ export function isSavedDirectAnswerConversation(data:PrivateConversation|null){
    return facts?.assistantResponse===true&&facts.readable!==false&&facts.state==='SUCCEEDED'&&facts.source?.kind==='DRAFT'&&Boolean(facts.source.invocationId)&&facts.invokedBy===user.author_id&&Boolean(facts.requestKey)&&facts.response?.resultKind==='DIRECT_ANSWER'&&(!facts.response.conversationRoute||facts.response.conversationRoute.relation==='INDEPENDENT');
   });
  })&&data.messages.filter(message=>message.kind==='SOURCE').every(message=>users.some(user=>user.message_id===message.facts?.userMessageId));
+}
+
+/** Unfiltered /messages only: writers allocate sequence from the same head version.
+ * A stored cursor may be old even when hasMore is false. Preserve its anchor,
+ * but classify it current only if this complete window reaches the current head.
+ */
+export function isRestoredCompleteMessagePage(value:ConversationMessagePage,anchorMessageId:string){
+ const head=value.conversation.version;
+ return !value.page.hasMore&&Number.isSafeInteger(head)&&head>0&&value.messages.length>0&&
+  value.messages.every(message=>Number.isSafeInteger(message.sequence)&&message.sequence>0&&message.sequence<=head)&&
+  value.messages.some(message=>message.message_id===anchorMessageId)&&
+  Math.max(...value.messages.map(message=>message.sequence))===head;
+}
+
+/** Endpoint observations must describe the same current conversation head. */
+export function isCompleteMessageObservation(historicalPage:boolean,hasMore:boolean,messageVersion:number|null,capabilityVersion:number|null,currentVersion:number|undefined){
+ return !historicalPage&&!hasMore&&messageVersion!==null&&messageVersion===capabilityVersion&&messageVersion===currentVersion;
 }

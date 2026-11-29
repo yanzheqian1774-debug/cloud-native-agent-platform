@@ -1,3 +1,4 @@
+import {listToolCandidates} from '../api/toolDefinitions';
 import {useCallback,useEffect,useEffectEvent,useRef,useState,type FormEvent} from 'react';
 import {capabilitySession,listCapabilityOntologies,CapabilityRequestError,readCapability,saveCapability,type CapabilityBinding,type CapabilityDetail,type CapabilityReference,type CapabilityRevision} from '../api/businessCapabilities';
 import {getEmployeeDefinition,listEmployeeDefinitions,workbenchPrincipalKey} from '../api/digitalEmployees';
@@ -18,7 +19,7 @@ function optionLabel(option:Option,options:Option[]){
  return `${option.title} · 标识 ${length<value.length?'…':''}${value.slice(-length)} · 已发布`;
 }
 
-const kinds:{kind:PickKind;title:string;directory?:DirectoryKind}[]=[{kind:'EMPLOYEE',title:'数字人'},{kind:'SKILL',title:'技能',directory:'skill'},{kind:'MCP',title:'MCP 服务',directory:'mcp'},{kind:'KNOWLEDGE',title:'知识',directory:'knowledge'},{kind:'ONTOLOGY',title:'本体'},{kind:'RUNTIME_PROFILE',title:'运行环境',directory:'runtime'},{kind:'WORKFLOW',title:'来源执行方案',directory:'workflow'}];
+const kinds:{kind:PickKind;title:string;directory?:DirectoryKind}[]=[{kind:'EMPLOYEE',title:'数字人'},{kind:'SKILL',title:'技能',directory:'skill'},{kind:'MCP',title:'MCP 服务',directory:'mcp'},{kind:'KNOWLEDGE',title:'知识',directory:'knowledge'},{kind:'ONTOLOGY',title:'本体'},{kind:'TOOL',title:'工具'},{kind:'RUNTIME_PROFILE',title:'运行环境',directory:'runtime'},{kind:'WORKFLOW',title:'来源执行方案',directory:'workflow'}];
 const textFields=[['title','能力名称'],['intent','希望完成什么'],['inputs','需要提供哪些资料'],['outputs','将交付什么'],['business_scope','适用范围'],['exclusions','不包含哪些操作'],['manual_involvement','需要人工参与什么'],['known_limitations','当前已知限制']] as const;
 type FormFields=Record<typeof textFields[number][0],string>;
 export type CapabilitySaveDraft={revision:CapabilityRevision;expectedVersion:number;commandId:string};
@@ -31,7 +32,7 @@ export function CapabilityEditor({base,principal,fromWorkflow=false,seed,initial
  const [bindings,setBindings]=useState<CapabilityBinding[]>(initialCommand?.revision.bindings??initialDraft?.bindings??base?.revision.bindings??seed?.bindings??[]);
  const [origin,setOrigin]=useState<CapabilityRevision['origin']>(initialCommand?.revision.origin??initialDraft?.origin??base?.revision.origin??{kind:fromWorkflow?'WORKFLOW_REVISION':'INDEPENDENT',workflow:null,preparation_digest:null});
  const [kind,setKind]=useState<PickKind>(fromWorkflow?'WORKFLOW':'EMPLOYEE'),[options,setOptions]=useState<Option[]>([]),[selected,setSelected]=useState(''),[purpose,setPurpose]=useState(initialDraft?.purpose??'');
- const [cursor,setCursor]=useState<string|null>(null),[loading,setLoading]=useState(false),[pickerError,setPickerError]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0);
+ const [cursor,setCursor]=useState<string|null>(null),[loading,setLoading]=useState(false),[pickerNotice,setPickerNotice]=useState(''),[pickerError,setPickerError]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0);
  const [submitted,setSubmitted]=useState<CapabilitySaveDraft|null>(initialCommand??null);
  const [importNotice,setImportNotice]=useState('');
  const captureDraft=useEffectEvent(()=>{onDraft?.({fields,domain,criteria,bindings,origin,purpose})});
@@ -41,10 +42,13 @@ export function CapabilityEditor({base,principal,fromWorkflow=false,seed,initial
  const readOptions=useCallback(async(type:PickKind,after:string|null,signal:AbortSignal)=>{
   const before=await capabilitySession(signal);
   if(workbenchPrincipalKey(before)!==principal)throw new Error('identity');
-  let result:{items:Option[];cursor:string|null};
+  let result:{items:Option[];cursor:string|null;notice?:string};
   if(type==='EMPLOYEE'){
    const page=await listEmployeeDefinitions(after??undefined,signal);
    result={items:page.items.filter(item=>item.publicationState==='PUBLISHED').map(item=>({title:item.role,reference:{resource_id:item.employeeDefinitionId,revision_id:item.employeeDefinitionRevisionId,digest:item.employeeDefinitionDigest}})),cursor:page.nextCursor??null};
+  }else if(type==='TOOL'){
+   const page=await listToolCandidates(principal,signal);
+   result={notice:page.complete?'':'工具目录尚未完整读取；以下仅为已核实的发布候选。',items:page.items.filter(item=>item.publishedRevisionId===item.revisionId&&/^(?:sha256:)?[a-f0-9]{64}$/.test(item.digest)).map(item=>({title:item.record.name,summary:item.record.purpose,reference:{resource_id:item.toolId,revision_id:item.revisionId,digest:item.digest.replace(/^sha256:/,'')}})),cursor:null};
   }else if(type==='ONTOLOGY'){
    const page=await listCapabilityOntologies(principal,signal);
    result={items:page.items.filter(item=>item.state==='PUBLISH').map(item=>({title:item.name,reference:{resource_id:item.ontology_id,revision_id:item.revision_id,digest:item.digest}})),cursor:null};
@@ -70,8 +74,8 @@ export function CapabilityEditor({base,principal,fromWorkflow=false,seed,initial
  useEffect(()=>{
   const controller=new AbortController(),epoch=++pickerEpoch.current;
   const load=async()=>{
-   setLoading(true);setOptions([]);setSelected('');setCursor(null);setPickerError('');
-   try{const result=await readOptions(kind,null,AbortSignal.any([controller.signal,AbortSignal.timeout(30_000)]));if(epoch===pickerEpoch.current&&!controller.signal.aborted){setOptions(result.items);setCursor(result.cursor)}}
+   setLoading(true);setOptions([]);setSelected('');setCursor(null);setPickerError('');setPickerNotice('');
+   try{const result=await readOptions(kind,null,AbortSignal.any([controller.signal,AbortSignal.timeout(30_000)]));if(epoch===pickerEpoch.current&&!controller.signal.aborted){setOptions(result.items);setCursor(result.cursor);setPickerNotice(result.notice??'')}}
    catch{if(!controller.signal.aborted)setPickerError('暂时无法读取可选资源，请核对当前账号后重试。')}
    finally{if(!controller.signal.aborted)setLoading(false)}
   };void load();return()=>{controller.abort();pickerEpoch.current=epoch+1};
@@ -148,7 +152,7 @@ export function CapabilityEditor({base,principal,fromWorkflow=false,seed,initial
    <label>定义创建方式<select aria-label="定义创建方式" value={origin.kind} disabled={base!==undefined} onChange={event=>{const workflow=event.target.value==='WORKFLOW_REVISION';setOrigin({kind:workflow?'WORKFLOW_REVISION':'INDEPENDENT',workflow:null,preparation_digest:null});if(workflow)setKind('WORKFLOW')}}><option value="INDEPENDENT">直接创建定义</option><option value="WORKFLOW_REVISION">从执行方案设计</option>{origin.kind==='SAVED_PREPARATION'&&<option value="SAVED_PREPARATION">已保存的工作准备</option>}</select></label>
    {origin.workflow&&<p>已固定来源执行方案。更换执行方案需重新选择，既有工作不会随之改变。</p>}
    <h3>选择承担职责的数字人与资源</h3><label>资源类别<select aria-label="资源类别" value={kind} onChange={event=>setKind(event.target.value as PickKind)}>{kinds.filter(item=>item.kind!=='WORKFLOW'||origin.kind==='WORKFLOW_REVISION').map(item=><option key={item.kind} value={item.kind}>{item.title}</option>)}</select></label>
-   {loading&&<p role="status">正在读取可选资源…</p>}{pickerError&&<p role="alert">{pickerError}<button type="button" onClick={()=>setReload(n=>n+1)}>重试读取</button></p>}
+   {pickerNotice&&<p role="status">{pickerNotice}</p>}{loading&&<p role="status">正在读取可选资源…</p>}{pickerError&&<p role="alert">{pickerError}<button type="button" onClick={()=>setReload(n=>n+1)}>重试读取</button></p>}
    <label>已发布资源<select aria-label="已发布资源" value={selected} onChange={event=>setSelected(event.target.value)} disabled={loading}><option value="">请选择</option>{options.map((option,index)=><option key={`${option.reference.resource_id}:${option.reference.revision_id}`} value={index}>{optionLabel(option,options)}</option>)}</select></label>
    {selected!==''&&options[Number(selected)]&&<section aria-label="所选固定资源"><p><strong>{options[Number(selected)].title}</strong> · 已发布版本</p>{options[Number(selected)].summary&&<p>{options[Number(selected)].summary}</p>}<details><summary>查看资源与版本依据</summary><p>资源：{options[Number(selected)].reference.resource_id}</p><p>版本：{options[Number(selected)].reference.revision_id}</p><p>内容摘要：{options[Number(selected)].reference.digest}</p></details></section>}
    {kind==='EMPLOYEE'&&<button type="button" disabled={loading||selected===''} onClick={()=>void importEmployee()}>带入已保存职责与资源</button>}

@@ -7,7 +7,14 @@ import os
 from pathlib import Path
 from types import MappingProxyType
 
-from .native_host_policy_set import V1, V2, LeafKind, scope_of, validate_leaf_identities
+from .native_host_policy_set import (
+    V1,
+    V2,
+    V3,
+    LeafKind,
+    scope_of,
+    validate_leaf_identities,
+)
 from .native_host_service_config import Configuration
 from .native_host_startup import owned_file
 
@@ -87,10 +94,11 @@ class PolicySetConfiguration:
         value = document(self.raw)
         if (
             set(value) != {"schema", "enabled", "leaves"}
-            or value["schema"] not in {V1, V2}
+            or value["schema"] not in {V1, V2, V3}
             or value["enabled"] is not True
             or not isinstance(value["leaves"], list)
-            or len(value["leaves"]) != (2 if value["schema"] == V1 else 4)
+            or len(value["leaves"])
+            != (3 if value["schema"] == V3 else 2 if value["schema"] == V1 else 4)
         ):
             raise ValueError("HOST_POLICY_SET_DISABLED_OR_INVALID")
         self.version = value["schema"]
@@ -181,7 +189,7 @@ class PolicySetConfiguration:
                 "console/backend/src/agent_console/test_subject_identity.py",
                 "console/backend/src/agent_console/test_subject_owned_policy.py",
             )
-            if self.version == V2
+            if self.version in {V2, V3}
             else ()
         )
         source_files = (*DI_SOURCES, *dialogue_sources, *subject_sources)
@@ -195,7 +203,7 @@ class PolicySetConfiguration:
             loaded = importlib.import_module(module_name)
             if Path(loaded.__file__).resolve() != root / relative:
                 raise ValueError("HOST_POLICY_SET_SOURCE_ROOT_MISMATCH")
-        if self.version == V2:
+        if self.version in {V2, V3}:
             from agent_console.owned_business_policy import OwnedBusinessPolicy
             from agent_console.test_subject_identity import exact_test_identity
 

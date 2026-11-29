@@ -16,12 +16,23 @@ from .plan_suggestion_domain import (
 
 class PlanningApplication:
     def __init__(
-        self, repository, problems, authority, *, sales_supplement_candidate=False
+        self,
+        repository,
+        problems,
+        authority,
+        *,
+        sales_supplement_candidate=False,
+        source_change_owner=None,
+        source_change_context=None,
+        source_change_automation=None,
     ):
         self.repository = repository
         self.problems = problems
         self.authority = authority
         self.sales_supplement_candidate = sales_supplement_candidate
+        self.source_change_owner = source_change_owner
+        self.source_change_context = source_change_context
+        self.source_change_automation = source_change_automation
 
     @staticmethod
     def scope(principal):
@@ -199,7 +210,7 @@ class PlanningApplication:
             self.validate_target(
                 principal, proposal.semantics.target, cursor.connection, current=False
             )
-            return self.repository.confirmation(
+            confirmed = self.repository.confirmation(
                 cursor,
                 scope,
                 proposal,
@@ -211,6 +222,39 @@ class PlanningApplication:
                     principal, proposal.semantics.target, cursor.connection
                 ),
             )
+            from .plan_suggestion_domain import SourceChangeOrigin
+            from .planning_source_change import read as read_change
+
+            if isinstance(proposal.origin, SourceChangeOrigin):
+                change = read_change(
+                    self,
+                    principal,
+                    cursor.connection,
+                    proposal_id,
+                    proposal.origin.request_id,
+                )
+                if (
+                    change["evidence"].get("documentSourceSuccessor")
+                    and change["proposal"]["revision"] == proposal.revision
+                ):
+                    if (
+                        self.source_change_owner is None
+                        or self.source_change_context is None
+                    ):
+                        raise PlanningConflict(
+                            "DOCUMENT_SOURCE_SUCCESSOR_OWNER_REQUIRED"
+                        )
+                    from .owned_business_source_successor import append
+
+                    append(
+                        self.source_change_owner,
+                        self.source_change_context,
+                        cursor.connection,
+                        proposal,
+                        confirmed,
+                        change,
+                    )
+            return confirmed
 
     def read(self, principal, plan_id, version):
         self.require(principal, "READ", plan_id)

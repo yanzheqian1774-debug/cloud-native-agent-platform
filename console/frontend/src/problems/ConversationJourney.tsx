@@ -1,3 +1,5 @@
+import {PlanningSourceChange} from '../planning/PlanningSourceChange';
+import type {SourceChangeRead} from '../planning/api';
 import {executionReadbackQuiescent,awaitingAutomaticEvaluation} from './executionReadback';
 import {readCatalogueDialogueCapability,isCatalogueProtocol,type CatalogueProtocol} from '../api/catalogueDialogueContract';
 import {readConversationCatalogue,hasCatalogueEvidence,incompleteCatalogueWithoutMatch} from './conversationCatalogueProjection';
@@ -40,7 +42,7 @@ type Source={documentTitles?:string[];businessEligibility?:{state:'SOURCE_SCOPE_
 const sourceUsable=(s:Source)=>(!s.assessment||s.assessment.state==='BOUNDED_ANALYSIS_AVAILABLE')&&(!s.businessEligibility||s.businessEligibility.state==='SOURCE_SCOPE_MATCHED');
 const sourceEligibilityText=(s:Source)=>s.assessment?.state==='READ_UNAVAILABLE'?'资料可读取，但当前无法读取所需能力，暂不能核实自动处理条件。':s.assessment?.state==='UNVERIFIED'?'资料可读取，自动处理能力尚未核实。':s.businessEligibility?.state==='SOURCE_SCOPE_MATCHED'?'已匹配当前资料处理范围，仍需核对本次要求与执行条件。':s.businessEligibility?.state==='READ_ONLY'?'可读取；本次自动处理尚不支持这份资料。':s.businessEligibility?'可读取；当前自动处理资格尚未核实。':'仅代表资料与能力可见，实际处理仍需核对。';
 const sameUsableSource=(a:Source,b:Source)=>a.source.resource_id===b.source.resource_id&&a.source.revision_id===b.source.revision_id&&a.source.digest===b.source.digest&&sourceUsable(a);
-type State={catalogueTurnProtocolPending?:true;conversationProtocol?:CatalogueProtocol;run?:unknown;catalogueSelection?:{recordDigest:string;receipt:Record<string,unknown>};planningRequestKey?:string;planningAnswers?:string[];planningReply?:number;planningPredecessor?:string;understandingProtocol?:number;userMessageId?:string;understandingRetry?:number;selectionRetry?:number;resourceRetry?:number;cycle?:number;coverageFeedback?:string;expectedPlanVersion?:number;key:string;phase:string;question:string;messages:UserFactMessage[];sources?:Source[];source?:Source;draft?:DraftAssistanceResult;problem?:BusinessProblemRevision;criterion?:string;planning?:Invocation;confirmation?:Confirmation;execution?:string;error?:string;pending?:string;log:string[]};
+type State={sourceChangePending?:{key:string;previousPlanDigest:string;intent?:'PREPARE_ONLY'|'CONTINUE_READONLY_WORK'};sourceChangeContinuation?:{kind:'CONTINUE_READONLY_WORK';requestId:string;sourcePlan:ExactRef};sourceChangeAwaitingExecution?:true;activeSource?:{reference:ExactRef;name:string};sourceChanges?:{requestId:string;previousPlan:SourceChangeRead['previousPlan'];confirmation:Confirmation;origin:NonNullable<SourceChangeRead['sourceCriteriaRebind']>['origin'];sourceAdoption:NonNullable<SourceChangeRead['sourceAdoption']>}[];catalogueTurnProtocolPending?:true;conversationProtocol?:CatalogueProtocol;run?:unknown;catalogueSelection?:{recordDigest:string;receipt:Record<string,unknown>};planningRequestKey?:string;planningAnswers?:string[];planningReply?:number;planningPredecessor?:string;understandingProtocol?:number;userMessageId?:string;understandingRetry?:number;selectionRetry?:number;resourceRetry?:number;cycle?:number;coverageFeedback?:string;expectedPlanVersion?:number;key:string;phase:string;question:string;messages:UserFactMessage[];sources?:Source[];source?:Source;draft?:DraftAssistanceResult;problem?:BusinessProblemRevision;criterion?:string;planning?:Invocation;confirmation?:Confirmation;execution?:string;error?:string;pending?:string;log:string[]};
 type Journal={currentWork?:CurrentWork;version:number;state:State|null;fixedWorkSource?:{mode:'TARGET_REVIEW_ONLY';handoffDigest:string;team:{teamId:string;revisionId:string;digest:string};work:{resource_id:string;revision_id:string;digest:string}}};
 const settledUnderstandingFailure=(draft?:DraftAssistanceResult)=>draft?.state==='FAILED'&&draft.reasonCode==='OUTPUT_SCHEMA_INVALID'&&draft.settlementStatus==='ESTIMATE_SETTLED'&&draft.localWorkerState==='REAPED';
 const coverageFailure='Error: AUTOMATIC_SELECTION_COVERAGE_BLOCKED';
@@ -57,10 +59,10 @@ export function ConversationJourney({onComposerDraftChange,onCurrentWork,onCatal
  const [sourceInput,setSourceInput]=useState<{key:string;observation?:SourceInputObservation;capability?:string}|null>(null);
  const [createReadNotice,setCreateReadNotice]=useState('');
  const [correctionSources,setCorrectionSources]=useState<Source[]|null>(null),[correctionChoice,setCorrectionChoice]=useState<Source|null>(null),[correctionUnknown,setCorrectionUnknown]=useState(false);
- const [stream,setStream]=useState<ModelProgress|null>(null);
+ const [stream,setStream]=useState<ModelProgress|null>(null);const sourceChangeEditing=useRef(false);const sourceMessage=useRef<{context:string;key:string;body:{expectedVersion:number;idempotencyKey:string;content:string;goalId?:string}}|null>(null);
  const [sourceRefreshMessage,setSourceRefreshMessage]=useState('');
  const sourceContext=conversationScope(session)+':'+conversation+':'+(goal?.goalId??'default'),sourceContextRef=useRef(sourceContext);sourceContextRef.current=sourceContext;
- const initialSourceRead=useRef<Journal|null>(null);
+ const initialSourceRead=useRef<Journal|null>(null);useEffect(()=>{sourceChangeEditing.current=false;sourceMessage.current=null},[sourceContext]);
  const current=useRef<Journal|null>(null),flight=useRef(false),alive=useRef(true),recoveryAttempts=useRef(new Set<string>());
  const workWritable=canContinueCurrentWork(journal?.currentWork,session.principal.principalId);
  useEffect(()=>{onCurrentWork?.(journal?.currentWork??null);return()=>onCurrentWork?.(null)},[journal?.currentWork,onCurrentWork]);
@@ -267,9 +269,9 @@ export function ConversationJourney({onComposerDraftChange,onCurrentWork,onCatal
   finally{flight.current=false;if(alive.current)setBusy(false)}
  }
  async function run(){
-  if(!workWritable||flight.current||!current.current?.state||(current.current.state.pending&&!canRepair(current.current.state)))return;
+  if(!workWritable||(sourceChangeEditing.current&&!current.current?.state?.sourceChangeContinuation)||current.current?.state?.sourceChangeAwaitingExecution||current.current?.state?.sourceChangePending||flight.current||!current.current?.state||(current.current.state.pending&&!canRepair(current.current.state)))return;
   flight.current=true;setBusy(true);setError('');let s=current.current.state;
-  try{if(s.problem)await ensureConversationResourceReads(session.principal);while(alive.current){await verifyWrite();
+  try{if(s.sourceChangeContinuation){const intent=s.sourceChangeContinuation,changed=s.sourceChanges?.find(x=>x.requestId===intent.requestId);if(intent.kind!=='CONTINUE_READONLY_WORK'||!changed||intent.sourcePlan.resource_id!==changed.sourceAdoption.sourcePlan.resource_id||intent.sourcePlan.revision_id!==changed.sourceAdoption.sourcePlan.revision_id||intent.sourcePlan.digest!==changed.sourceAdoption.sourcePlan.digest||s.phase==='SELECT_RESOURCES'&&(s.confirmation?.plan.plan_id!==intent.sourcePlan.resource_id||String(s.confirmation.plan.version)!==intent.sourcePlan.revision_id||s.confirmation.digest!==intent.sourcePlan.digest))throw Error('SOURCE_CHANGE_EXECUTION_INTENT_MISMATCH')}if(s.problem)await ensureConversationResourceReads(session.principal);while(alive.current){await verifyWrite();
    if(canRepair(s)){s=await repairCoverage(s);continue;}
    if(s.phase==='UNDERSTAND'){
     if(!s.understandingProtocol){s=await pending(s,'understanding-capability');const capability=await readConversationUnderstandingCapability();s=await save({...s,pending:undefined,understandingProtocol:capability.conversationUnderstanding?3:2});}
@@ -374,7 +376,7 @@ export function ConversationJourney({onComposerDraftChange,onCurrentWork,onCatal
 
  const understandingFailed=Boolean(state&&['CLARIFY','UNDERSTANDING_FAILED'].includes(state.phase)&&settledUnderstandingFailure(state.draft));
  async function retryUnderstanding(){if(flight.current||!state||!understandingFailed)return;flight.current=true;setBusy(true);setStream(null);setError('');try{await verify();const receipt=await readDraftAssistance(state.draft!.invocationId);await verify();if(receipt.invocationId!==state.draft!.invocationId||!settledUnderstandingFailure(receipt))throw Error('原理解调用尚未核实为已结束，不会重新请求。');await save({...state,phase:'UNDERSTAND',pending:undefined,error:undefined,understandingRetry:(state.understandingRetry??0)+1,log:[...state.log,'已核实原理解失败且已结算；用户明确继续，按原问题发起新的受限理解请求。']});}catch(e){setError(String(e))}finally{flight.current=false;setBusy(false)}}
- useEffect(()=>{if(workWritable&&state&&!(state.phase==='PLAN'&&fixedWorkReview.current)&&(!state.pending||canRepair(state))&&!['CLARIFY','PLANNING_CLARIFY','UNDERSTANDING_FAILED','RUNNING','DONE','DIRECT_DONE','ANSWER_UNAVAILABLE'].includes(state.phase))void runEffect();},[state,busy,workWritable]); // Each owner command is preceded by a durable CAS claim.
+ useEffect(()=>{if(workWritable&&state&&!state.sourceChangeAwaitingExecution&&!state.sourceChangePending&&!(state.sourceChangeContinuation&&state.error)&&!(state.phase==='PLAN'&&fixedWorkReview.current)&&(!state.pending||canRepair(state))&&!['CLARIFY','PLANNING_CLARIFY','UNDERSTANDING_FAILED','RUNNING','DONE','DIRECT_DONE','ANSWER_UNAVAILABLE'].includes(state.phase))void runEffect();},[state,busy,workWritable]); // Each owner command is preceded by a durable CAS claim.
  const executionKey=JSON.stringify([sourceContext,state?.execution,state?.problem?.business_problem_id]);
  const execution=executionLoaded?.key===executionKey?executionLoaded.view:null;
  const executionRead=useRef<()=>Promise<void>>(async()=>{});
@@ -382,6 +384,41 @@ export function ConversationJourney({onComposerDraftChange,onCurrentWork,onCatal
   const refresh=async()=>{if(!live||reading)return;if(timer)clearTimeout(timer);timer=undefined;reading=true;let again=true;try{await verifyEffect();if(!live)return;const v=await preparedRequest<ExecutionView>(state.execution!);await verifyEffect();if(live){if(v.digest!==state.execution||v.preparation.semantics.target.problem.resource_id!==state.problem?.business_problem_id)throw Error('EXECUTION_CONTEXT_MISMATCH');setExecutionLoaded({key:executionKey,view:v});const ended=executionReadbackQuiescent(v.progress?.state);again=!ended||awaitingAutomaticEvaluation(v)}}catch(e){if(live){setExecutionLoaded(null);setError(String(e));again=![401,403,404].includes((e as {status?:number}).status??0)}}finally{reading=false;if(live&&again)timer=setTimeout(()=>void refresh(),3000)}};
   executionRead.current=refresh;const focus=()=>{if(timer)clearTimeout(timer);void refresh()};void refresh();window.addEventListener('focus',focus);return()=>{live=false;executionRead.current=async()=>{};if(timer)clearTimeout(timer);window.removeEventListener('focus',focus)}
  },[state?.execution,state?.problem?.business_problem_id,executionKey]);
+ async function saveSourceChange(state:State){
+  const context=sourceContext,j=current.current;const fresh=await readWorkbenchSession();
+  if(JSON.stringify(fresh.principal)!==JSON.stringify(session.principal)||sourceContextRef.current!==context||current.current!==j||!canContinueCurrentWork(j?.currentWork,fresh.principal.principalId))throw Error('SOURCE_CHANGE_CURRENT_ACTOR_CHANGED');
+  const saved=await saveConversationJournal(conversation,fresh.csrfToken,{expectedVersion:j!.version,state},goal);
+  if(sourceContextRef.current!==context||current.current!==j)throw Error('SOURCE_CHANGE_CONTEXT_CHANGED');current.current=saved;if(alive.current)setJournal(saved);
+ }
+ async function sourceChangeIntent(reason:string,key:string){
+  const originContext=sourceContext,j=current.current;if(!j?.state||j.state.execution||flight.current)throw Error('SOURCE_CHANGE_CONTEXT_BUSY');
+  await verifyWrite();if(sourceContextRef.current!==originContext||current.current!==j)throw Error('SOURCE_CHANGE_CONTEXT_CHANGED');
+  if(sourceMessage.current?.context!==originContext||sourceMessage.current.key!==key){const head=await readConversationHead(conversation);if(sourceContextRef.current!==originContext||current.current!==j)throw Error('SOURCE_CHANGE_CONTEXT_CHANGED');sourceMessage.current={context:originContext,key,body:{expectedVersion:head.conversation.version,idempotencyKey:'source-change-message:'+key,content:reason,...(goal?{goalId:goal.goalId}:{})}}}
+  const command=sourceMessage.current;if(command.body.content!==reason)throw Error('SOURCE_CHANGE_MESSAGE_CHANGED');
+  const fresh=await readWorkbenchSession();if(JSON.stringify(fresh.principal)!==JSON.stringify(session.principal)||sourceContextRef.current!==originContext||current.current!==j)throw Error('SOURCE_CHANGE_CURRENT_ACTOR_CHANGED');const sent=await conversationRequest<{identity:string}>('/'+conversation+'/messages',fresh.csrfToken,command.body);
+  await verifyWrite();if(sourceContextRef.current!==originContext||current.current!==j)throw Error('SOURCE_CHANGE_CONTEXT_CHANGED');
+  await onMessagesChanged?.();return {conversation_id:conversation,goal_id:goal?.goalId??null,message_id:sent.identity};
+ }
+ async function sourceChangeBeforeConfirm(key:string,intent:'PREPARE_ONLY'|'CONTINUE_READONLY_WORK'){
+  const s=current.current?.state;if(!s?.confirmation||s.execution||flight.current)throw Error('SOURCE_CHANGE_CONTEXT_BUSY');
+  if(s.sourceChangePending){if(s.sourceChangePending.key!==key||s.sourceChangePending.previousPlanDigest!==s.confirmation.digest||(s.sourceChangePending.intent??'PREPARE_ONLY')!==intent)throw Error('SOURCE_CHANGE_OTHER_REQUEST_PENDING');return}
+  // Save only the exact pending key, never provisional source/criterion/Plan refs.
+  await saveSourceChange({...s,sourceChangePending:{key,previousPlanDigest:s.confirmation.digest,intent}});
+ }
+ async function sourceChangeApplied(value:SourceChangeRead){
+  const originContext=sourceContext;await verifyWrite();const j=current.current,s=j?.state,plan=value.appliedConfirmation,origin=value.sourceCriteriaRebind?.origin,binding=value.sourceAdoption;
+  if(!j||!s||!plan||!origin||!binding||s.execution||value.executionStarted!==false||value.actor!==session.principal.principalId||origin.conversation_id!==conversation||origin.goal_id!==(goal?.goalId??null)||plan.plan.plan_id!==s.confirmation?.plan.plan_id||plan.plan.semantics.target.problem.resource_id!==s.problem?.business_problem_id||binding.sourcePlan.resource_id!==plan.plan.plan_id||binding.sourcePlan.revision_id!==String(plan.plan.version)||binding.sourcePlan.digest!==plan.digest)throw Error('SOURCE_CHANGE_RECEIPT_CONTEXT_MISMATCH');
+  if(s.sourceChangePending&&s.sourceChangePending.key!==value.request.idempotency_key)throw Error('SOURCE_CHANGE_OTHER_REQUEST_PENDING');
+  if(s.sourceChanges?.some(x=>x.requestId===value.requestId)){if(s.confirmation?.digest!==plan.digest)throw Error('SOURCE_CHANGE_LATER_PLAN_PRESERVED');return}
+  if(s.confirmation?.digest!==value.previousPlan.digest||s.confirmation.plan.version!==value.previousPlan.version)throw Error('SOURCE_CHANGE_ORIGINAL_PLAN_CHANGED');
+  // Fetch the real journal before CAS; never replace a later edit with the old closure.
+  const fresh=await readConversationJournal<State>(conversation,goal);await verifyWrite();if(sourceContextRef.current!==originContext||current.current!==j)throw Error('SOURCE_CHANGE_CONTEXT_CHANGED');
+  if(fresh.version!==j.version)throw Error('SOURCE_CHANGE_JOURNAL_CHANGED_REFRESH_REQUIRED');
+  const continueNow=s.sourceChangePending?.intent==='CONTINUE_READONLY_WORK';
+  const next:State={...s,confirmation:plan,activeSource:{reference:value.evidence.after.reference,name:value.evidence.after.name},sourceChanges:[...(s.sourceChanges??[]),{requestId:value.requestId,previousPlan:value.previousPlan,confirmation:plan,origin,sourceAdoption:binding}],sourceChangePending:undefined,sourceChangeAwaitingExecution:continueNow?undefined:true,sourceChangeContinuation:continueNow?{kind:'CONTINUE_READONLY_WORK',requestId:value.requestId,sourcePlan:binding.sourcePlan}:undefined,phase:'SELECT_RESOURCES',pending:undefined,error:undefined,resourceRetry:undefined,selectionRetry:undefined,log:[...s.log,'已明确确认更换资料：'+value.evidence.before.name+' → '+value.evidence.after.name+'。旧资料与方案保留。'+(continueNow?'已明确要求继续分析，按正常授权核对执行条件。':'新方案尚未开始执行。')]};
+  if(continueNow)sourceChangeEditing.current=false;await saveSourceChange(next);setError('');await onMessagesChanged?.();
+ }
+ async function continueChangedSource(){if(flight.current||!current.current?.state?.sourceChangeAwaitingExecution)return;flight.current=true;setBusy(true);try{await saveSourceChange({...current.current.state,sourceChangeAwaitingExecution:undefined});sourceChangeEditing.current=false;setError('')}catch(e){setError(String(e))}finally{flight.current=false;setBusy(false)}}
  async function answerPlanning(text:string,savedMessageId?:string){
   if(flight.current||!state||state.phase!=='PLANNING_CLARIFY'||!text.trim()||!state.planning)return false;
   flight.current=true;setBusy(true);setError('');
@@ -494,6 +531,10 @@ export function ConversationJourney({onComposerDraftChange,onCurrentWork,onCatal
  {state.phase==='SELECT_RESOURCES'&&state.pending==='select-resources'&&[coverageFailure,'Error: 现有能力仍不能完成该方案，已保留资料与方案缺口。'].includes(state.error??'')&&<button disabled={busy} onClick={()=>void recheckSelection()}>能力补齐后继续分析</button>}
  {state.phase==='RESOURCES'&&state.pending==='resources'&&state.error?.startsWith('Error: 分析所需能力尚未全部就绪：')&&<button disabled={busy} onClick={()=>void recheckResources()}>重新核对可用能力</button>}
  {!recoveryObserved&&state.pending&&!busy&&!state.error&&<p role="status">上次请求尚未核实，已保留原记录，暂不重复执行。</p>}
+ {state.confirmation&&!state.execution&&!cycleBound&&<PlanningSourceChange key={sourceContext+':source-change'} id={state.confirmation.plan.plan_id} revision={state.confirmation.plan.source_proposal_revision} approved={state.confirmation} disabled={!workWritable||busy||state.pending==='execute'} embedded={{contextKey:sourceContext,recoveryKey:state.sourceChangePending?.key,continueRequested:Boolean(state.sourceChangeContinuation||state.sourceChangePending?.intent==='CONTINUE_READONLY_WORK'),beforeConfirm:sourceChangeBeforeConfirm,intent:sourceChangeIntent,onApplied:sourceChangeApplied,onEditing:open=>{sourceChangeEditing.current=open}}}/>}
+ {state.activeSource&&<p>当前已确认资料：{state.activeSource.name}</p>}
+ {state.sourceChanges?.length&&<details><summary>资料更换历史</summary>{state.sourceChanges.map(change=><section key={change.requestId}><p>原方案 v{change.previousPlan.version} → 新方案 v{change.confirmation.plan.version}；原记录保留。</p><details><summary>查看已保存的准确依据</summary><pre>{JSON.stringify({requestId:change.requestId,previousPlan:change.previousPlan,newPlan:change.sourceAdoption.sourcePlan,sourceAdoption:change.sourceAdoption,originalMessage:change.origin.message_id},null,2)}</pre></details></section>)}</details>}
+ {state.sourceChangeAwaitingExecution&&<section aria-label="新资料方案待继续"><p>当前资料：{state.activeSource?.name}。新方案已准备，原资料和原方案保留；尚未开始执行。</p><button disabled={!workWritable||busy} onClick={()=>void continueChangedSource()}>继续分析新资料</button></section>}
  {state.execution&&<>{execution&&<NativeLiveProgress readOnly={!workWritable} composerEnabled={composerEnabled} onFocusComposer={onFocusComposer} key={conversationScope(session)+':'+conversation+':native:'+state.execution} digest={state.execution} conversation={conversation} csrf={session.csrfToken} executionState={execution?.progress?.state} expectedRunId={execution?.digest===state.execution?execution.workflowRunId:undefined} composerTarget={composerTarget} railTarget={railTarget} viewScope={conversationScope(session)}/>}{execution&&<ConversationEvidenceRail key={conversationScope(session)+':'+conversation+':evidence:'+execution.digest} view={execution} conversation={conversation} viewKey={conversationScope(session)+':'+conversation+':'+execution.digest} target={railTarget}/>}{execution?.progress?.state==='SUCCEEDED'&&documentBusinessSummary(execution)?<p className="document-lead">{documentBusinessSummary(execution)}</p>:<p>执行状态：{execution?.progress?.state??'正在读取'} · {execution?`已生成${execution.artifacts.length}份产物`:'产物数量待读取'}</p>}<PreparedExecutionPanel contextKey={'journey:'+conversation} digest={state.execution} problemId={state.problem!.business_problem_id} csrfToken={session.csrfToken} blocked={false} readOnly={true} onBusy={()=>{}} supplementConversation={conversation} readOwner={{view:execution,read:()=>executionRead.current()}}/></>}
  </div></section>;
 }

@@ -363,6 +363,8 @@ def setup(
             old_model,
             model_id="model-native",
             revision_id="native-model-1",
+            revision=1,
+            predecessor_revision_id=None,
             provider=pp.identity,
             provider_native_model_id="gpt-fixture",
             digest="",

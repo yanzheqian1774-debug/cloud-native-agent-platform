@@ -130,6 +130,14 @@ class PreparedExecutionApplication:
         self.authorize(p)
         conn = self.connection
         scope = (p.namespace, p.security_domain)
+        from .planning_source_lineage import lock as lock_source_lineage
+
+        lock_source_lineage(
+            conn,
+            *scope,
+            self.principal.principal_id,
+            p.semantics.target.problem.resource_id,
+        )
         # Serialize both same-key/different-content and same-instance/different-key.
         for lock in sorted(
             (
@@ -152,6 +160,9 @@ class PreparedExecutionApplication:
             ):
                 raise ExecutionPreparationError("PREPARED_START_REPLAY_CONFLICT")
             return self.store.read(*scope, p.run_id)[1]
+        from .planning_source_lineage import before_start
+
+        before_start(conn, self.principal, p)
         existing = conn.execute(
             "SELECT digest FROM execution_authority.run_preparations "
             "WHERE namespace=%s AND security_domain=%s AND workflow_run_id=%s",

@@ -329,3 +329,48 @@ def test_malformed_receipt_is_bounded_deny_never_legacy_fallback(bad):
     )
     with pytest.raises(AuthorityError, match="OWNED_ASSEMBLY_PROOF_INVALID"):
         project(NS(), Rows(), NS(), binding, plan)
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [{}, {"schema_version": "document-semantics-binding.v1"}, "document", object()],
+)
+def test_source_binding_unknown_semantics_is_not_a_legacy_fallback(invalid):
+    from agent_console.owned_resource_assembly import prepared_binding
+
+    class NoQuery:
+        def execute(self, *args, **kwargs):
+            raise AssertionError("invalid semantics must fail before SQL")
+
+    owner = NS(
+        work=lambda *a, **k: pytest.fail("invalid semantics reached legacy owner")
+    )
+    with pytest.raises(
+        AuthorityError, match="OWNED_SOURCE_SUCCESSOR_DOCUMENT_BINDING_REQUIRED"
+    ):
+        prepared_binding(owner, NoQuery(), None, None, NS(business_semantics=invalid))
+
+
+def test_sales_semantics_keeps_original_wait_binding_without_source_receipts():
+    from agent_console.ontology_execution import BusinessSemanticsBinding
+    from agent_console.owned_resource_assembly import prepared_binding
+    from agent_console.plan_suggestion_domain import ExactReference
+
+    ref = ExactReference(resource_id="ontology:sales", revision_id="1", digest="a" * 64)
+    semantics = BusinessSemanticsBinding(
+        ontology=ref, mapping_code="sales", source=ref, queries=({"metric": "revenue"},)
+    )
+    sentinel = NS(scope=NS(source="sales-original"))
+    calls = []
+    owner = NS(work=lambda *args, **kwargs: calls.append((args, kwargs)) or sentinel)
+
+    class NoQuery:
+        def execute(self, *args, **kwargs):
+            raise AssertionError("sales must not query document source receipts")
+
+    prep = NS(
+        business_semantics=semantics,
+        semantics=NS(target=NS(problem="problem")),
+    )
+    assert prepared_binding(owner, NoQuery(), "context", "command", prep) is sentinel
+    assert len(calls) == 1 and calls[0][1] == {}

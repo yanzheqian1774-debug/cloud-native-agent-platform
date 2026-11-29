@@ -58,7 +58,9 @@ PHASE_REVISIONS = {
 
 def register_phase_descriptors(seed):
     rows = []
-    for ordinal, (kind, (revision, wire)) in enumerate(PHASE_REVISIONS.items(), 10):
+    for ordinal, (kind, (revision, wire)) in enumerate(
+        PHASE_REVISIONS.items(), max(10, seed.old_model.revision + 3)
+    ):
         suffix = kind.lower()
         provider = replace(
             seed.old_provider,

@@ -168,6 +168,21 @@ class TestSubjectComposition(CatalogueDialogueComposition):
                 retained,
                 allow_local_https_mock=self.allow_local_https_mock,
             )
+            # The byte-cap gate must see this exact actor's trusted V6 budget
+            # policy, never the shared construction template's reviewer donor.
+            from .provider_budget_subject_basis import configure_subject_basis
+            from .task_delegation import configured_limits
+
+            current.budget.delegation_configuration = configured_limits(
+                current.profile, current.transport.configuration, current.budget
+            )
+            configure_subject_basis(
+                current.budget,
+                leaf.budgetPolicies["V6"],
+                grants.generation,
+                grants.authorization,
+                grant_service=grants,
+            )
             # Ref pins are checked by the original constructor/before_routes.
             bind = child.before_routes(
                 chain.root,

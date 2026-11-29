@@ -21,6 +21,7 @@ class OwnedResourceWork(WorkScope):
     historyRead: bool = False
     ontologyCorrection: dict | None = None
     assemblyAdoption: dict | None = None
+    sourceAdoption: dict | None = None
     selectionAdmission: dict | None = Field(default=None, exclude=True)
     selectedOntologySuccessor: ExactReference | None = Field(default=None, exclude=True)
 
@@ -29,6 +30,8 @@ class OwnedResourceWork(WorkScope):
         result = handler(self)
         if self.assemblyAdoption is None:
             result.pop("assemblyAdoption", None)
+        if self.sourceAdoption is None:
+            result.pop("sourceAdoption", None)
         return result
 
 
@@ -72,6 +75,7 @@ def from_binding(binding, context, problem, *, history=False):
         historyRead=history,
         ontologyCorrection=getattr(binding, "ontology_correction", None),
         assemblyAdoption=getattr(binding, "assembly_adoption", None),
+        sourceAdoption=getattr(binding, "source_adoption", None),
     )
 
 
@@ -87,6 +91,8 @@ def evidence(work):
     }
     if work.assemblyAdoption is not None:
         result["assemblyAdoption"] = work.assemblyAdoption
+    if work.sourceAdoption is not None:
+        result["sourceAdoption"] = work.sourceAdoption
     return result
 
 
@@ -387,7 +393,10 @@ def authorize_dispatch(owner, connection, command, context):
                     revision_id=str(receipt["sourcePlanVersion"]),
                     digest=receipt["sourcePlanDigest"],
                 )
-                if receipt["ownedBusiness"].get("assemblyAdoption")
+                if (
+                    receipt["ownedBusiness"].get("assemblyAdoption")
+                    or receipt["ownedBusiness"].get("sourceAdoption")
+                )
                 else None
             ),
         )
