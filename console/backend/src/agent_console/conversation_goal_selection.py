@@ -84,6 +84,43 @@ def journal_for_invocation(c, records, ctx, invocation, *, lock=False):
     return selected, journal
 
 
+def message_is_unclaimed(c, ctx, conversation, message, *, goal_id=None):
+    """READ-only claim fence with the existing no-Goal database compatibility.
+
+    Absence of the entire optional schema is valid only for a legacy no-Goal
+    message. Partial installation and an explicit Goal never become unclaimed.
+    The installed path retains the normal schema and exact claim validation.
+    """
+    names = (
+        "schema_migrations",
+        "slots",
+        "journals",
+        "messages",
+        "claimed_messages",
+        "result_adoptions",
+    )
+    installed = [
+        c.execute(
+            "SELECT to_regclass(%s) t", ("conversation_goals." + name,)
+        ).fetchone()["t"]
+        is not None
+        for name in names
+    ]
+    if not any(installed):
+        goals.require(goal_id is None, "CONVERSATION_GOALS_UNAVAILABLE")
+        return True
+    goals.require(all(installed), "CONVERSATION_GOALS_UNAVAILABLE")
+    goals.require_schema(c)
+    return (
+        c.execute(
+            "SELECT 1 FROM conversation_goals.claimed_messages WHERE tenant_id=%s "
+            "AND security_domain=%s AND conversation_id=%s AND message_id=%s LIMIT 1",
+            (ctx.scope.tenant_id, ctx.scope.security_domain, conversation, message),
+        ).fetchone()
+        is None
+    )
+
+
 def require_claim_binding(c, invocation):
     """Claim-time fence; call before other per-context locks on new draft claims."""
     metadata = invocation.conversation_context or {}

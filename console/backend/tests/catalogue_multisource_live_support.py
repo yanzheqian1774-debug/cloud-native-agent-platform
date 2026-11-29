@@ -49,7 +49,7 @@ from test_catalogue_dialogue_integration import (
 from test_openai_responses_draft_adapter import _real_runtime_document
 
 
-def authority(e, setup):
+def authority(e, setup, *, goal_schema=True):
     e.context = e.reviewer
     e.sessions = setup[2]
     grants = e.admission.delegation.grants
@@ -126,9 +126,10 @@ def authority(e, setup):
             "0047_conversation_action_facts.sql",
         ):
             c.execute((MIGRATIONS / name).read_text())
-        from agent_console.conversation_goal_slots import migrate as migrate_goals
+        if goal_schema:
+            from agent_console.conversation_goal_slots import migrate as migrate_goals
 
-        migrate_goals(c)
+            migrate_goals(c)
     return grants, authorizer
 
 

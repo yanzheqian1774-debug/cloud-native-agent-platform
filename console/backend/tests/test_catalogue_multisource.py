@@ -619,9 +619,10 @@ def test_frame_owner_never_rediscovers_claimed_or_started_work(
     scans = []
     monkeypatch.setattr(module, "discover", lambda *a: scans.append("forbidden"))
     monkeypatch.setattr(module, "journal_for_message", lambda *a, **kw: (None, journal))
-    connection = NS(
-        execute=lambda *a, **kw: NS(fetchone=lambda: {"originalClaim": True})
-    )
+    # The claim predicate has its own schema/SQL cases. This owner test isolates
+    # refusal before discovery, preserving the original claimed/started cases.
+    monkeypatch.setattr(module, "message_is_unclaimed", lambda *a, **kw: False)
+    connection = NS()
     call = NS(context=ctx, connection=connection)
     access = NS(records=NS(), execute=lambda context, chat, handler: handler(call))
     owner = module.MultisourceFrameOwner(

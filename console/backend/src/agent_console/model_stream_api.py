@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import threading
 from contextlib import suppress
 from datetime import UTC, datetime
@@ -131,7 +132,26 @@ async def model_response(request, action, authorize):
             cancel("STREAM_DELIVERY_CANCELLED")
             await asyncio.shield(task)
             raise
-        except Exception:
+        except Exception as exc:
+            # Log code locations only: exception messages/traceback formatting
+            # may contain SQL, user text or credentials from owner adapters.
+            locations = []
+            trace = exc.__traceback__
+            while trace is not None:
+                code = trace.tb_frame.f_code
+                locations.append(
+                    {
+                        "file": code.co_filename.rsplit("/", 1)[-1],
+                        "line": trace.tb_lineno,
+                        "function": code.co_name,
+                    }
+                )
+                trace = trace.tb_next
+            logging.getLogger("uvicorn.error").error(
+                "MODEL_STREAM_FAILURE type=%s locations=%s",
+                type(exc).__name__,
+                json.dumps(locations[-8:], separators=(",", ":")),
+            )
             cancel(failure)
             with suppress(Exception):
                 await asyncio.shield(task)

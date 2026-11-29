@@ -448,3 +448,42 @@ def test_stream_identity_does_not_touch_session_but_owner_revocation_is_live():
         authorize("invocation")
     assert authenticated == ["request"]
     assert checked == ["invocation"] * 3
+
+
+def test_stream_action_failure_logs_only_safe_type_and_locations(caplog):
+    import logging
+
+    secret = "secret-credential-body-SQL-cookie-user-content"
+    calls = []
+
+    def action():
+        calls.append(1)
+        raise RuntimeError(secret)
+
+    async def check():
+        response = await model_response(
+            NS(headers={"accept": "text/event-stream"}), action, lambda _: None
+        )
+        return "".join([chunk async for chunk in response.body_iterator])
+
+    with caplog.at_level(logging.ERROR, logger="uvicorn.error"):
+        client = asyncio.run(check())
+    assert calls == [1]
+    assert '"reasonCode": "STREAM_SERVICE_UNAVAILABLE"' in client
+    assert "event: error" in client and "event: result" not in client
+    assert secret not in client and secret not in caplog.text
+    records = [r for r in caplog.records if r.msg.startswith("MODEL_STREAM_FAILURE")]
+    assert len(records) == 1 and records[0].exc_info is None
+    message = records[0].getMessage()
+    assert "RuntimeError" in message
+    locations = json.loads(message.split("locations=", 1)[1])
+    assert 1 <= len(locations) <= 8
+    assert any(row["function"] == "action" for row in locations)
+    assert all(
+        set(row) == {"file", "line", "function"}
+        and "/" not in row["file"]
+        and isinstance(row["line"], int)
+        and row["line"] > 0
+        for row in locations
+    )
+    assert secret not in repr(records[0].args)

@@ -11,7 +11,7 @@ from .catalogue_multisource_protocol import (
 from .catalogue_multisource_provenance import dependencies, validate_context
 from .catalogue_multisource_reader import discover
 from .conversation_catalogue_input import require
-from .conversation_goal_selection import journal_for_message
+from .conversation_goal_selection import journal_for_message, message_is_unclaimed
 from .draft_assistance import DraftScope
 from .draft_assistance_authorization import read_grant
 from .draft_assistance_postgres import PostgresDraftAssistanceRepository
@@ -88,18 +88,16 @@ class MultisourceFrameOwner:
                 "MULTISOURCE_UNSTARTED_GOAL_REQUIRED",
             )
         if not read_only and check_unclaimed:
-            claimed = c.execute(
-                "SELECT 1 FROM conversation_goals.claimed_messages WHERE tenant_id=%s "
-                "AND security_domain=%s AND conversation_id=%s AND messa"
-                "ge_id=%s LIMIT 1",
-                (
-                    ctx.scope.tenant_id,
-                    ctx.scope.security_domain,
+            require(
+                message_is_unclaimed(
+                    c,
+                    ctx,
                     proof["conversationId"],
                     proof["messageId"],
+                    goal_id=proof["goalId"],
                 ),
-            ).fetchone()
-            require(claimed is None, "MULTISOURCE_ORIGINAL_REQUEST_REQUIRES_READ")
+                "MULTISOURCE_ORIGINAL_REQUEST_REQUIRES_READ",
+            )
         current = human(
             c, self.access.records, ctx, proof["conversationId"], proof["messageId"]
         )

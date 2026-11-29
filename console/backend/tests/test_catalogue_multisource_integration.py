@@ -38,12 +38,14 @@ from test_recovery_bound_understanding import setup
 from test_structured_understanding_wire import draft
 
 
-@pytest.mark.parametrize("mode", ["business", "qa", "qa-metadata-unavailable"])
+@pytest.mark.parametrize(
+    "mode", ["business", "qa", "qa-metadata-unavailable", "legacy-qa"]
+)
 def test_normal_v6_post_worker_retention_and_read_only_replay(
     env, setup, mock_responses, tmp_path, monkeypatch, mode
 ):
     e = env
-    _grants, authorizer = authority(e, setup)
+    _grants, authorizer = authority(e, setup, goal_schema=mode != "legacy-qa")
     previous, service, composition, budgets = services(e, tmp_path, mock_responses)
     prepare_business_source(e, tmp_path)
     actual_selected = dict(
@@ -126,6 +128,23 @@ def test_normal_v6_post_worker_retention_and_read_only_replay(
             )
             assert added.status_code == 200, added.text
             message = added.json()["result"]["identity"]
+            if mode == "legacy-qa":
+                with e.repo.connection_scope() as c:
+                    for name in (
+                        "schema_migrations",
+                        "slots",
+                        "journals",
+                        "messages",
+                        "claimed_messages",
+                        "result_adoptions",
+                    ):
+                        assert (
+                            c.execute(
+                                "SELECT to_regclass(%s) t",
+                                ("conversation_goals." + name,),
+                            ).fetchone()["t"]
+                            is None
+                        )
             bound = port.prepare(ctx, chat, message)
             frame = bound.frame
             assert len(frame["candidates"]) == (
@@ -560,3 +579,124 @@ def test_new_normal_composition_reads_v5_exact_profile_without_new_discovery_or_
         for budget in budgets:
             budget.close()
         store.pool.close()
+
+
+def test_real_partial_goal_schema_rejected_and_rolled_back(env, setup):
+    from agent_console.conversation_goal_selection import message_is_unclaimed
+    from agent_console.private_conversation import ConversationError
+
+    e = env
+    authority(e, setup, goal_schema=False)
+    with e.repo.connection_scope() as c:
+        c.execute("SAVEPOINT partial_schema_case")
+        c.execute("CREATE SCHEMA conversation_goals")
+        c.execute("CREATE TABLE conversation_goals.claimed_messages (message_id text)")
+        with pytest.raises(ConversationError, match="CONVERSATION_GOALS_UNAVAILABLE"):
+            message_is_unclaimed(c, e.reviewer, "no-chat", "no-message")
+        c.execute("ROLLBACK TO SAVEPOINT partial_schema_case")
+        assert (
+            c.execute(
+                "SELECT to_regclass('conversation_goals.claimed_messages') t"
+            ).fetchone()["t"]
+            is None
+        )
+
+
+def test_real_installed_goal_claim_and_unknown_fences_remain(env, setup):
+    from agent_console.catalogue_multisource_claim import unresolved
+    from agent_console.conversation_goal_selection import (
+        message_is_unclaimed,
+        require_claim_binding,
+    )
+    from agent_console.private_conversation import PrivateConversations
+    from psycopg.types.json import Jsonb
+
+    e = env
+    authority(e, setup)
+    ctx = e.business
+    records = PrivateConversations(e.repo.pool.conninfo, lambda *_: None)
+    chat = records.create(
+        ctx, {"title": "Exact claim fence", "idempotencyKey": "claim-chat"}
+    )["conversation_id"]
+    message = records.mutate(
+        ctx,
+        chat,
+        {
+            "expectedVersion": 0,
+            "idempotencyKey": "claim-message",
+            "content": "A synthetic question.",
+        },
+        "message",
+    )["identity"]
+    candidate = replace(
+        e.invocation,
+        conversation_context={
+            "conversationId": chat,
+            "messageId": message,
+            "goalId": None,
+        },
+    )
+    proof = {
+        "conversationId": chat,
+        "rootMessageId": message,
+        "goalId": None,
+        "journeyKey": "same-work",
+    }
+    with e.repo.connection_scope() as c:
+        c.execute("SAVEPOINT exact_fences")
+        assert message_is_unclaimed(c, ctx, chat, message)
+        require_claim_binding(c, candidate)
+        assert not message_is_unclaimed(c, ctx, chat, message)
+        old = c.execute(
+            "SELECT aggregate_version,record FROM "
+            "draft_assistance.invocation_versions WHERE invocation_id=%s "
+            "ORDER BY aggregate_version DESC LIMIT 1",
+            (e.invocation.invocation_id,),
+        ).fetchone()
+        unknown = {
+            **old["record"],
+            "state": "OUTCOME_UNKNOWN",
+            "aggregateVersion": old["aggregate_version"] + 1,
+            "conversationContext": {
+                **candidate.conversation_context,
+                "catalogueMultisourceContext": {
+                    "version": "catalogue-multisource-context.v1",
+                    **proof,
+                },
+            },
+        }
+        c.execute(
+            "INSERT INTO draft_assistance.invocation_versions SELECT "
+            "namespace,security_domain,invocation_id,%s,%s,%s,now() FROM "
+            "draft_assistance.invocation_versions WHERE invocation_id=%s "
+            "ORDER BY aggregate_version DESC LIMIT 1",
+            (
+                old["aggregate_version"] + 1,
+                "OUTCOME_UNKNOWN",
+                Jsonb(unknown),
+                e.invocation.invocation_id,
+            ),
+        )
+        assert unresolved(c, ctx, proof, except_invocation="different-new-invocation")
+        assert not unresolved(
+            c,
+            ctx,
+            {**proof, "conversationId": "different-chat"},
+            except_invocation="different-new-invocation",
+        )
+        c.execute("ROLLBACK TO SAVEPOINT exact_fences")
+        assert message_is_unclaimed(c, ctx, chat, message)
+        assert (
+            c.execute(
+                "SELECT count(*) n FROM draft_assistance.invocation_versions "
+                "WHERE invocation_id=%s AND aggregate_version>%s",
+                (e.invocation.invocation_id, old["aggregate_version"]),
+            ).fetchone()["n"]
+            == 0
+        )
+        assert (
+            c.execute(
+                "SELECT count(*) n FROM draft_provider_budget.reservations"
+            ).fetchone()["n"]
+            == 0
+        )
