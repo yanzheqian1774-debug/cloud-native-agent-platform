@@ -1,3 +1,4 @@
+import {withCurrentWorkForRoute,sameOwnerWork} from '../resource-management/current-work.fixture';
 import {test,expect,type Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 const report=JSON.parse(readFileSync(new URL('./fixtures/sales-gross-profit-v2-isolated.json',import.meta.url),'utf8'));
@@ -20,7 +21,7 @@ async function setup(page:Page,mode='ready'){
   if(path.endsWith('/original-text')){state.gets.push(u.search);if(mode==='identity')state.other=true;const q=u.searchParams.get('query')??'';return route.fulfill({json:{result:{executionDigest:digest,source,name:'销售与成本原始样本',query:q,retrieval:{classification:q?'LEXICAL':'ORIGINAL_TEXT',results:q==='no-match'?[]:[{rank:1,citation:{knowledgeId:source.resource_id,revisionId:mode==='source-mismatch'?'wrong-version':source.revision_id,revisionDigest:source.digest,documentId:'sample-document',chunkId:'chunk-1',chunkDigest:'c'.repeat(64),content:JSON.stringify(sourceData)}}]}}}})}
   if(path.includes('/source-checks/by-key/')){state.gets.push(path);return state.receipt?route.fulfill({json:{result:state.receipt}}):route.fulfill({status:404,json:{reasonCode:'SOURCE_CHECK_RECEIPT_NOT_FOUND'}})}
   if(path.endsWith('/source-checks')){const body=req.postDataJSON();state.posts.push(body);if(mode==='revoked')return route.fulfill({status:403,json:{reasonCode:'CURRENT_ACCESS_REQUIRED'}});state.receipt={schemaVersion:'execution-source-verification.v1',requestKey:body.idempotencyKey,executionDigest:digest,source,mcp,subject:principal.principalId,state:'MATCHED',phase:'POST_RESULT_SOURCE_VERIFICATION',invocation:{invocationId:'isolated-mcp-call',toolName:'verify_project_sales_source',status:'SUCCEEDED',invokedAt:'2026-11-08T00:00:00Z',result:{content:[{type:'text',text:'isolated route fixture'}]}},actualSource:{rows:sourceData.snapshot.rows},originalRunChanged:false};if(mode==='unknown-missing')state.receipt=null;if(mode==='unknown'||mode==='unknown-missing')return route.abort();if(state.hold)await new Promise<void>(resolve=>{state.release=resolve});return route.fulfill({json:{result:state.receipt}})}
-  if(path.includes('/prepared-executions/'))return route.fulfill({json:{result:view}});
+  if(path.includes('/prepared-executions/'))return route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),view,principal.principalId)}});
   return route.fulfill({status:404,json:{reasonCode:'ISOLATED_ROUTE_NOT_FOUND'}})
  });return state;
 }
@@ -45,7 +46,7 @@ for(const mode of ['durable-mismatch','durable-missing'])test('unusable server l
 
 test('running execution readback keeps a single source review and runtime section',async({page})=>{
  const state=await setup(page);let reads=0;const commands:string[]=[];page.on('request',request=>{if(request.method()==='POST'&&/\/(start|retry|cancel|invocations|source-checks)$/.test(new URL(request.url()).pathname))commands.push(request.url())});
- await page.route('**/conversations/'+conversation+'/journey',route=>route.fulfill({json:{result:{version:1,state:{key:'running-source-review',phase:'RUNNING',question:'核对交接内容',messages:[],log:[],problem:{business_problem_id:problem.resource_id,revision_id:problem.revision_id,digest:problem.digest},execution:digest}}}}));
+ await page.route('**/conversations/'+conversation+'/journey',route=>route.fulfill({json:{result:{currentWork:sameOwnerWork(principal.principalId),version:1,state:{key:'running-source-review',phase:'RUNNING',question:'核对交接内容',messages:[],log:[],problem:{business_problem_id:problem.resource_id,revision_id:problem.revision_id,digest:problem.digest},execution:digest}}}}));
  await page.route('**/prepared-executions/'+digest,route=>{reads++;return route.fulfill({json:{result:{...view,progress:{...view.progress,state:'RUNNING',version:reads,tasks:[{task_id:'read',state:'RUNNING',attempt_ordinal:1,reason:null}]},artifacts:[]}}})});
  await page.clock.install();await page.goto('/work?conversation='+conversation);await expect(panel(page).first()).toBeVisible();
  for(let cycle=0;cycle<12;cycle++){const before=reads;await page.clock.fastForward(2600);await expect.poll(()=>reads).toBeGreaterThan(before)}

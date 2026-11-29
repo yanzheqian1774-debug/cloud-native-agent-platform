@@ -213,6 +213,7 @@ class NativeLoopRuntime:
                     ("native-document-review", "5"),
                     ("native-document-review", "6"),
                     ("native-document-review", "7"),
+                    ("native-document-review", "8"),
                 }
                 | {(adapter.adapter_id, "1") for adapter in self.native_data_adapters}
             ):
@@ -227,12 +228,14 @@ class NativeLoopRuntime:
             ("native-document-review", "5"),
             ("native-document-review", "6"),
             ("native-document-review", "7"),
+            ("native-document-review", "8"),
         }
         rule_mode = employee_mode and invocation["executor_revision"] in {
             "4",
             "5",
             "6",
             "7",
+            "8",
         }
         user_scope_mode = employee_mode and invocation["executor_revision"] in {
             "3",
@@ -240,14 +243,21 @@ class NativeLoopRuntime:
             "5",
             "6",
             "7",
+            "8",
         }
-        typed_mode = employee_mode and invocation["executor_revision"] == "7"
+        semantic_mode = employee_mode and invocation["executor_revision"] == "8"
+        typed_mode = employee_mode and invocation["executor_revision"] in {"7", "8"}
         if typed_mode:
             from .native_typed_document_skill import (
                 NativeTypedQuestionDocumentSkillExecutor,
             )
+        from .native_semantic_document_skill import NativeSemanticDocumentSkillExecutor
+        from .native_semantic_document_tools import CRITERIA as SEMANTIC_CRITERIA
+
         document_revision = (
-            NativeTypedQuestionDocumentSkillExecutor
+            NativeSemanticDocumentSkillExecutor
+            if semantic_mode
+            else NativeTypedQuestionDocumentSkillExecutor
             if typed_mode
             else NativeDurableDocumentSkillExecutor
             if invocation["executor_revision"] == "6"
@@ -362,9 +372,12 @@ class NativeLoopRuntime:
             with self.pool.connection() as c:
                 rule_content = rule_snapshot(c)
             from .native_definition_query_tools import NativeDefinitionQueryTools
+            from .native_semantic_document_tools import NativeSemanticDocumentTools
 
             library_type = (
-                NativeDefinitionQueryTools
+                NativeSemanticDocumentTools
+                if semantic_mode
+                else NativeDefinitionQueryTools
                 if invocation["executor_revision"] == "5"
                 else NativeDocumentRuleTools
             )
@@ -373,6 +386,14 @@ class NativeLoopRuntime:
                 output["sourceSnapshot"],
                 rule_content,
                 p.business_semantics.model_dump(mode="json"),
+                **(
+                    {
+                        "goal": problem["title"] + "\n" + problem["description"],
+                        "criteria": SEMANTIC_CRITERIA,
+                    }
+                    if semantic_mode
+                    else {}
+                ),
             )
 
         def scope_snapshot(connection):
@@ -530,6 +551,15 @@ class NativeLoopRuntime:
                     "contextKind": "NATIVE_TASK_DECISION",
                     **(
                         {
+                            "selectedWaitDigest": assembled["context"][
+                                "selectedWaitDigest"
+                            ]
+                        }
+                        if semantic_mode
+                        else {}
+                    ),
+                    **(
+                        {
                             "employeeContextDigest": digest(employee_context),
                             "employeeDefinition": employee_context["reference"],
                         }
@@ -595,25 +625,37 @@ class NativeLoopRuntime:
 
         ports = Ports()
         wait_session = None
-        if invocation["executor_revision"] in {"6", "7"}:
+        if invocation["executor_revision"] in {"6", "7", "8"}:
+            from .native_wait_configuration import (
+                selected_wait,
+                selected_wait_digest,
+                selected_wait_runtime,
+            )
+
             if self.durable_wait is None:
                 raise ValueError("NATIVE_WAIT_NOT_ENABLED")
+            wait_key = (
+                document_revision.executor_id,
+                document_revision.executor_revision,
+                document_revision.configuration_digest,
+            )
+            wait_config = selected_wait(self.durable_wait, wait_key)
             if (
-                self.durable_wait.executorId,
-                self.durable_wait.executorRevision,
-                self.durable_wait.executorConfigurationDigest,
+                wait_config.executorId,
+                wait_config.executorRevision,
+                wait_config.executorConfigurationDigest,
             ) != (
                 document_revision.executor_id,
                 document_revision.executor_revision,
                 document_revision.configuration_digest,
-            ) or typed_mode != bool(
-                getattr(self.durable_wait, "typedQuestions", False)
-            ):
+            ) or typed_mode != bool(getattr(wait_config, "typedQuestions", False)):
                 raise ValueError("NATIVE_WAIT_EXECUTOR_BINDING_CHANGED")
             from .native_wait_runtime import NativeWaitRuntimeSession
 
+            # Never switch shared manager state while another task is running.
+            wait_runtime = selected_wait_runtime(self, wait_key)
             wait_session = NativeWaitRuntimeSession(
-                runtime=self,
+                runtime=wait_runtime,
                 command=command,
                 context=context,
                 preparation=p,
@@ -675,7 +717,9 @@ class NativeLoopRuntime:
         arguments = (
             invocation_id,
             problem["title"] + "\n" + problem["description"],
-            [
+            SEMANTIC_CRITERIA
+            if semantic_mode
+            else [
                 "根据用户确认的范围选择文档规范，逐节核对完整性，引用准确原文；不"
                 "代替上线批准。"
                 if document_mode
@@ -695,6 +739,16 @@ class NativeLoopRuntime:
                         "domain": "DOCUMENT_REVIEW",
                         "answerSchema": library.answer_schema,
                         "documentInventory": library.inventory(),
+                        **(
+                            {
+                                "documentSemanticMode": "document-semantic-advice.v1",
+                                "selectedWaitDigest": selected_wait_digest(
+                                    self.durable_wait, wait_key
+                                ),
+                            }
+                            if semantic_mode
+                            else {}
+                        ),
                     }
                     if document_mode
                     else {}
@@ -764,6 +818,21 @@ class NativeLoopRuntime:
             return wait_session.waiting
         return {
             **result,
+            **(
+                {
+                    "documentSemanticContext": {
+                        "schemaVersion": "native-document-semantic-context.v1",
+                        "selectedWaitDigest": selected_wait_digest(
+                            self.durable_wait, wait_key
+                        ),
+                        "goal": problem["title"] + "\n" + problem["description"],
+                        "criteria": SEMANTIC_CRITERIA,
+                        "scope": library.confirmed_scope,
+                    }
+                }
+                if semantic_mode
+                else {}
+            ),
             "performance": {
                 "authority": authority_timing,
                 "note": "Includes supervisor cancellation checks; nested, not additive",

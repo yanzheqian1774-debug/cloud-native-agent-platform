@@ -25,7 +25,8 @@ class NativeWaitCommandAccess:
         if self.runtime.durable_wait is None:
             return None
         rows = c.execute(
-            "SELECT n.payload,h.state,h.checkpoint_digest,cp.record FROM "
+            "SELECT n.payload,h.state,h.checkpoint_digest,cp.record, "
+            "i.executor_id,i.executor_revision,i.executor_configuration_digest FROM "
             "execution_authority.native_dispatch_commands n "
             "JOIN skill_invocation.invocations i USING(namespace,security_domain,attempt_id) "
             "JOIN skill_invocation.native_wait_heads h USING(namespace,security_domain,skill_invocation_id) "
@@ -49,7 +50,13 @@ class NativeWaitCommandAccess:
         identity = WaitIdentity.model_validate(row["record"]["identity"])
         cp = NativeWaitStore(c, identity).checkpoint(row["checkpoint_digest"])
         if (
-            identity.command_id != str(command.command_id)
+            (cp.executor_id, cp.executor_revision, cp.executor_configuration_digest)
+            != (
+                row["executor_id"],
+                row["executor_revision"],
+                row["executor_configuration_digest"],
+            )
+            or identity.command_id != str(command.command_id)
             or identity.workflow_run_id != candidate["runId"]
             or identity.preparation_digest != candidate["preparationDigest"]
             or identity.principal_id != command.principal_id
@@ -91,7 +98,21 @@ class NativeWaitCommandAccess:
 
             binding = prepared_binding(self.work.owned_business, c, context, command, p)
             bound_source = binding.scope.source
-        config = self.runtime.durable_wait
+        from .model_governance import ModelGovernanceError
+        from .native_wait_configuration import selected_wait
+
+        try:
+            config = selected_wait(
+                self.runtime.durable_wait,
+                (
+                    cp.executor_id,
+                    cp.executor_revision,
+                    cp.executor_configuration_digest,
+                ),
+            )
+        except (ValueError, ModelGovernanceError):
+            raise AuthorityError("NATIVE_WAIT_RUNTIME_BINDING_CHANGED") from None
+        require_selected_wait_receipt(c, self.runtime.durable_wait, cp)
         if (
             bound_source != p.source_snapshot
             or cp.identity.preparation_digest != p.digest
@@ -195,3 +216,28 @@ class NativeWaitCommandAccess:
 
         NativeWaitOwner(authorize, None).confirm_stopped(c, cp, observed, verify_exit)
         return {"checkpointDigest": cp.digest, "stopRecorded": True}
+
+
+def require_selected_wait_receipt(c, configuration, cp):
+    if cp.executor_id == "native-document-review" and cp.executor_revision == "8":
+        from .native_wait_configuration import selected_wait_digest
+
+        original = c.execute(
+            "SELECT result FROM skill_invocation.native_loop_records "
+            "WHERE namespace=%s AND security_domain=%s AND skill_invocation_id=%s AND record_key=%s",
+            (*cp.identity.skill_key, f"{cp.root_key}:0:MODEL:receipt"),
+        ).fetchone()
+        if (
+            not original
+            or not isinstance(original["result"], dict)
+            or original["result"].get("selectedWaitDigest")
+            != selected_wait_digest(
+                configuration,
+                (
+                    cp.executor_id,
+                    cp.executor_revision,
+                    cp.executor_configuration_digest,
+                ),
+            )
+        ):
+            raise AuthorityError("NATIVE_WAIT_SELECTED_CONFIGURATION_CHANGED")

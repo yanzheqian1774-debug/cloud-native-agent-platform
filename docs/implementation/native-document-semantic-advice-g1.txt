@@ -1,0 +1,121 @@
+# G1方案：共用、有引用的文档语义建议与动态标准建议
+
+状态：只读方案，待ROOT评审后决定实施。未修改当前冻结8路径、d25源码、规则、配置、运行、DB、API、模型或测试；不声称语义泛化已实现。适用首增量是既有exact Knowledge中的`document-review-source.v1`自然文本，目标是跨业务共用，不是增加水务特判或把5/7固定规则当任意文档理解。
+
+## 结论与最小增量
+
+建议新显式文档executor后继（候选v8，最终编号由ROOT确认）及`build_report`新tool revision：模型在**原本决定调用build_report的那一轮**，带上有引用的补充语义判断和建议标准；程序核对实际行/文档摘要/目标范围，生成分区报告。继续原FINISH→独立verify，不给模型新的成功开关。
+
+这样复用当前Native模型决策循环，不新增路由模型、Judge模型、第二套执行系统或持久设施。通常可复用本来build_report的那次决策；不保证模型永远不多一次工具/修正轮，任何额外决策仍受原steps/time/token/200/$20与期限限制，不能以新功能名追加额度。
+
+初段的“动态标准”严格是**针对当前目标提出的标准建议**，不是模型自行修改原Goal/Plan/SuccessCriteria，更不是模型自拟标准后宣称业务验收通过。采纳成正式标准是后续现有owner/合法Plan successor动作，本增量不替代。
+
+## 1. 已有能力与确切缺口
+
+| 现有真实能力 | 可复用位置 | 当前不足 |
+|---|---|---|
+| 已授权source tuple、原文快照、确认scope、绑定员工职责 | native_loop_runtime：sourceSnapshot/employeeContext/confirmedScopeEvidence；逐轮current_authority | 工具固定文档模式，未提供可验证的模型语义建议输出通道 |
+| read_document返回documentDigest与逐行text，search_documents返回literal行 | native_document_tools:274–302 | 有引用基础，不代表语义判断正确 |
+| 精确发布规则／scope／sourceDigest绑定 | NativeDocumentRuleTools、evaluate_document_rules | 仅REQUIRED_SECTION/SINGLE_VALUE_FIELD与显式标题/行标签，不能签语义完整性 |
+| 原模型根据实际observations选下一工具／CLARIFY／FINISH | NativeDecisionJob、action_schema、NativeLoop | 当前build_report只接{}，FINISH必须照抄固定completionAnswer；自由文本不能进入可信产物 |
+| 独立completion核验与durable typed question | NativeDocumentTools.verify；v6/v7 durable wait、v7typed contract | 只证明实际读过选中文档、确定报告一致，未核模型建议引用及目标关联 |
+| 原ArtifactDocument、Task/Attempt/Run绑定与原chat正文显示 | prepared_delivery_acceptance、PreparedDeliverySummary、DocumentArtifactView | 当前DocumentRuleResultView只有规则结果；新建议即使保存，未接UI就不可称交付 |
+
+当前NativeLoopRuntime文档criteria还硬编码“逐节核对完整性”（675–690），provider DOCUMENT_REVIEW instructions亦同。这是内部固定提示，不是原Problem/Plan正式SuccessCriteria；目标title/description已有真实owner读取。若新报告要引用正式criteria，应从现Prepared Plan/标准owner精确只读投影，未携带就标明未提供，不能把固定提示冒成用户标准。因此只改Agent职责/水务规则不能扩成任意自然语义检查；新executor必须有明确的新上下文说明，不修改旧分支。
+
+## 2. 最小接口与程序核实边界
+
+保留原read/review工具及原ruleResult。新`build_report`revision接收有界参数，示意字段如下（正式schema实现前再按G1精化，不是已发布契约）：
+
+- `semanticReview`: `state`为`ISSUES_SUGGESTED / NO_ADDITIONAL_ISSUE_IDENTIFIED_BY_MODEL / NOT_ASSESSED`，有界findings及limitations。
+- finding：短结论、`POSSIBLE_AMBIGUITY / POSSIBLE_CONFLICT / INFORMATION_GAP_TO_CONFIRM / CONTEXTUAL_RECOMMENDATION`、引文列表；规范依据可引用已确认scope的原POLICY，但强制标为模型解释，不自动生成强制规则。
+- `criterionSuggestions`: 有界的建议检查问题／可观察完成条件、对应findings和引文；由程序写`SUGGESTED_NOT_ADOPTED`，不接受模型填写“已批准／已通过”。
+- citation：documentId、documentDigest、startLine/endLine、原文quote；sourceSnapshot/sourceDigest、goal/criteria/scope摘要由程序取当前owner上下文，不能由模型自报。
+
+程序检查：文档属于当前exact已授权source和已确认scope；摘要正确；行号为整数且在范围内；quote与原文准确一致；所引文档确有本次工具READ观测；跨文档/错revision/旧scope引用拒。行范围/原文不因模型模糊匹配而自动修正。
+
+“缺失/未见”的语义建议不能伪造一条不存在的引用。只能记录完整已读文档/行范围与digest为coverage，再引用相关上下文，状态保持模型推断/待确认。程序能证扫描范围和文本匹配，**不能据此证明自然语言意义上的不存在、充分性或正确性**。只有原确定规则引擎自己的MISSING能沿原规则语义保留。
+
+空建议并不代表通过。若模型未评估，报告显示NOT_ASSESSED和原因；若模型称未发现额外问题，也只显示其已评估范围、引用和局限，不生成“文档正确/符合所有规范”。无需模型私有思维链，仅保短业务解释与引用。
+
+## 3. 报告与完成门
+
+新报告至少三个独立区：
+
+1. **已发布规则的确定结果**：ruleBinding/rulesDigest/sourceDigest及原evaluate_document_rules结果原样，不改生产7条或水务5条，不用建议覆盖SATISFIED/MISSING/UNKNOWN/CONFLICT。
+2. **补充语义建议**：系统固定标识MODEL_INFERENCE_ADVISORY；每项引用核实状态仅表示TEXT_MATCHED_AND_READ，不表示论断正确或业务认可。
+3. **建议完成标准与待确认项**：模型基于当前goal提出，不写入正式SuccessCriteria；列未覆盖/不确定之处、建议业务责任角色，不补造真实联系人/承诺。
+
+新工具程序生成reportDigest及各分区摘要。新FINISH answerSchema只携这些实际摘要和状态，由模型照抄。新独立verifier：
+
+- 原规则结果与程序重算完全相同；原selected submission/POLICY实际READ和scope门不变；
+- 从原工具trace中的**实际build_report参数**重新核验／重建语义分区，引用及digest一致，报告不藏未经核实的新正文；
+- 非选中或未读资料不能作依据；typed wait恢复仍读同scope/原Task lineage；
+- 校验的是受控报告完成，不是语义真伪／业务接受，businessConclusion仍UNDETERMINED、businessAcceptance仍false。
+
+不改旧verify，也不让旧v7默默支持新自由字段。建议保持既有外层document-review-output.v1（其当前消费者按该schema路由），仅在**新executor**产生的documentReview中增加显式版本化语义子报告；实施时须核原Skill output contract是否允许此加性字段，若不允许则用显式外层后继并将原接受/展示适配一并列入，不硬塞。原规则字段仍供旧读者显示，新UI必须识别新executor/子schema并把建议在原chat内可读，不能只落JSON下载。
+
+## 4. 最少代码与正常生命周期
+
+预计源码触点，不先实施：
+
+- 新semantic document tools/可独立复算verifier模块：继承现已审规则/定义读取，新增build_report的明确revision/schema。
+- 显式新Skill executor及exact registry/runtime选择：native_typed_document_skill/skill注册入口、native_loop_runtime当前1–7白名单、typed/durable分支；旧分支保持。
+- NativeDecisionJob仅新executor上下文的说明/动态tool schema；仍原NativeTaskDecision owner、同Provider/Model/计量/claims/单次HTTP，没有额外路由。
+- 新文档报告的只读projection/DocumentArtifactView旁分区展示，原F3壳/滚动/历史保留。
+
+资源与运行接线必须真实做：新executor配置digest与build_report工具revision；Skill正常draft/validate/契约测试/发布、员工同主体successor成员精确绑定和批准发布；若原Ontology的action→Skill绑定要求精确旧Skill，正常Ontology successor保规则正文原样，仅更换合法执行绑定。不能改现有published Skill/7rule/5rule，也不能用旧Run换资源。
+
+Native runtime/subject/durable wait配置目前exact钉v7；新v8要正常受控配置与API/Human需要的exact pins同步，原source full/安装和当前授权照旧。NativeDecisionJob当前已按实际tools/answerSchema逐轮生成action_schema，原NativeLoopRuntime:469–486按当前model use与policyDigest准入；因此新增工具参数本身不必然要求换基础Model/Provider。最短可保原Native模型target/profile/endpoint/价格/limits，改显式executor及其受控loop/durable配置和代码依据；但新prompt/工具schema是否已被当前批准profile允许，必须在原owner核准，不凭“同模型”跳过。若须新profile/context，原extension rooted basis/direct-predecessor规则仍真实约束，绝不新allowance或续期。未决定具体注册对象前，全部实际ID、commit、full、授权、安装、receipt均未知。
+
+## 5. 水务原正文验收例：不限固定字段
+
+来源是已保存的water exact READ（Knowledge 64deb592… / revision c35672bf… / digest c416519e…），本方案只离线读存档文本，不是新Native运行。SUBMISSION water-notice-pair-originals共23行；POLICY water-notice-review-policy共7行。
+
+| 用户关心的问题／建议标准 | 原文依据 | 允许输出与禁止外推 |
+|---|---|---|
+| 只看公告栏的人能否找到可用咨询入口？ | SUBMISSION 6、10、17、21；POLICY 5 | 可建议跨渠道转引可能增加查找困难；物业值班岗已存在，不能说完全没有联系人，更不能补造电话。建议核“单一渠道接收者能否明确咨询路径”，标建议/待确认，不冒规范强制项。 |
+| B座接收者会否误解自己不受影响？ | SUBMISSION 9、20、23；POLICY 4 | 保留两版差异；建议确认B座是否仍受影响、如何告知两渠道接收者。不能认定B座已排除或确有实际漏通知。 |
+| 记录时间较晚是否足以认定B替代A？ | SUBMISSION 7、18、23；POLICY 7 | 说明先后时间不能替代生效依据，建议明确有效版本/替代关系。不得“自动采用最新”。 |
+| 两通知的用水准备和恢复措辞能否支持读者安排？ | SUBMISSION 8、11–12、19、22；POLICY 2、4–5 | 列时段不同与恢复未明确的事实，建议说明已知/待定/下一次更新渠道。不得制造恢复时刻或供水保证。 |
+| 是否应补临时取水／替代安排？ | SUBMISSION 12；POLICY 2 | 原文明确未提供临时取水点信息；可列“需确认是否适用的建议标准”。本规范没有“必须设取水点”的明确要求，不能判违规或虚构应急标准。 |
+
+建议性动态标准举例：“在已确认的本次范围内，读者能区分已确定时段与待确认恢复安排；每项待确认信息给出实际责任角色或明确仍缺依据。”程序只核引用与范围，这条是否充分/适用仍为模型建议和业务待判断；不是新增发布规则。验收应包含自然同义说法、自由段落重排、标题缺少但信息存在、资料互相矛盾及无相关规范等情形，不靠命中‘停水/联系人’字段签泛化。
+
+## 6. 受影响验证矩阵与实施门
+
+| 层 | 最少有区分力验证 |
+|---|---|
+| 确定规则兼容 | 原7/5规则逐项/历史快照原值不变；确定SATISFIED并存语义疑点，不把其中一类覆盖另一类 |
+| 引用程序核验 | 真行/多文档对照通过；错行、quote、docDigest、source、scope、未读文档、无引用事实、伪缺失证据拒 |
+| 动态标准边界 | 内容是建议而非正式rule/Goal；模型给PASS/批准/外部操作字段拒；空/未评估不冒通过 |
+| 原模型循环 | 用原worker+隔离PG+合成TLS，实际read→review→新build_report→FINISH、原claim/计量/retain/Artifact→history闭合；不另造fake dispatcher签Native |
+| typed wait/失败 | 原问题/同Task续接；校验拒绝提供反馈但不重播旧key；超时/撤权/UNKNOWN/崩溃保原停止与费用持有 |
+| 输入/成本 | 实际schema+报告/引用有界；原步数/输入输出/全ledger/cutoff不变，预算不足真实停止；无额外路由模型 |
+| 原chat展示 | 规则/建议分区和行引用直接可读，旧结果/返回/滚动保留，未知版本不当语义报告，桌面/390限定复核 |
+| 业务泛化接受 | 水务自由正文与另一业务自然文档的真实普通账号/真实模型案例，引用真实性人工核、内容有用性另评；合成TLS不代签模型泛化 |
+
+此设计在内部显式tool/executor/report后继内属于G1，无新持久基础设施、公开CRD、Task/Agent生命周期或控制面替换。若实施需要修改已冻结公共Contract、允许模型改原正式完成条件、以自由文本越过旧verify或给予业务批准，应停止并按G2/原正式owner边界处理。本方案不授权这些变化。
+
+首增量仍有边界：既有schema中的已授权文本/Markdown和明确scope；不声称任意PDF/OCR/无限长文/外部链接/法规合规已支持。缺真实适用规范时不能造POLICY或签确定规则完成；可明确未评估并提出一般建议，但若当前bound-rule executor入口仍强制有适用Ontology，须将“无规范的纯建议模式”单独列合法后继输入，不伪装已有能力。
+
+
+Implementation note: exact v8/wait.v3 only. Outer output schemas stay unchanged;
+new semanticReview uses document-semantic-advice.v1. Advice/criteria are not
+formal adoption, semantic truth or business acceptance. NOT_ASSESSED cannot pass.
+Native preserves the original model descriptor and65536 conservative wire/token
+ceiling. A32k diagnostic was not a normative Native bound. Old files/WAIT/UNKNOWN
+are not upgraded. See the delivery CONFIG_DEPENDENCIES for owner/pricing/budget boundaries.
+No production/publication/paid acceptance is asserted by these offline fixtures.
+
+Wait G1 additive follow-up: native-durable-wait-set.v1 loads exactly original7
++explicit8 child file pins, same semantic loop digest and human wait window.
+Single-filev1/v2/v3 behavior is retained. Actual invocation/checkpoint triple
+selects, no fallback or manager-global mutation. Only8 root/program receipt/result
+records its loaded child SHA;7 root/WAIT commitment remains unchanged.
+Original profile/Native65k wire cap are reused; no32k configuration is required.
+
+Final wait owner bridge: accept_if_waiting selects the same exact configuration
+from the actual Skill invocation/checkpoint triple; command observation and answer
+reuse the same original program receipt selected-pin check. Existing answer request
+fields, checkpoint schema and lifecycle semantics do not change.

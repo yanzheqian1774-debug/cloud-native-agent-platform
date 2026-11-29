@@ -121,6 +121,7 @@ def verify_skill(
         NativeDurableDocumentSkillExecutor,
         NativeRuleDocumentSkillExecutor,
     )
+    from .native_semantic_document_skill import NativeSemanticDocumentSkillExecutor
     from .native_typed_document_skill import NativeTypedQuestionDocumentSkillExecutor
 
     rule_revisions = (
@@ -128,6 +129,7 @@ def verify_skill(
         NativeDefinitionQuerySkillExecutor.revision,
         NativeDurableDocumentSkillExecutor.revision,
         NativeTypedQuestionDocumentSkillExecutor.revision,
+        NativeSemanticDocumentSkillExecutor.revision,
     )
     rule_bound = any(
         (op["executorId"], op["executorRevision"], op["executorConfigurationDigest"])

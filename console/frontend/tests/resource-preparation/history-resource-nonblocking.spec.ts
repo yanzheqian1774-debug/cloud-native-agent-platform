@@ -1,3 +1,4 @@
+import {withCurrentWorkForRoute} from '../resource-management/current-work.fixture';
 import {test,expect,type Page} from '@playwright/test';
 
 async function fixture(page:Page,protectedMessage=false){
@@ -6,7 +7,7 @@ async function fixture(page:Page,protectedMessage=false){
  const state={ready:false,preparations:[] as string[],businessPosts:[] as string[],conversationReads:0};
  await page.route('**/api/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
-  const result=(value:unknown)=>route.fulfill({json:{result:value}});
+  const result=(value:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),value,'human:ordinary')}});
   if(path.endsWith('/session'))return route.fulfill({json:{schemaVersion:'workbench-session.v1',principal:{principalId:'human:ordinary',tenantId:'test',securityDomain:'isolated'},csrfToken:'synthetic-csrf',session:{expiresAt:'2099-01-01T00:00:00Z'}}});
   if(path.endsWith('/test-resource-access/status'))return result({available:true,policyDigest:'c'.repeat(64)});
   if(path.endsWith('/test-resource-access/prepare')){

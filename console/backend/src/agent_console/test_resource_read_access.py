@@ -100,7 +100,16 @@ def was_denied(connection, context, grant):
     )
 
 
-def prepare(policy, grants, context, connection, key, expected_selection_digest=None):
+def prepare(
+    policy,
+    grants,
+    context,
+    connection,
+    key,
+    expected_selection_digest=None,
+    *,
+    _exact_targets=None,
+):
     """Caller owns transaction. Original keys recover decisions, never renew expiry."""
     grants._validate_idempotency_key(key)
     from .test_domain_resource_read import require_subject
@@ -111,9 +120,21 @@ def prepare(policy, grants, context, connection, key, expected_selection_digest=
     from .published_test_resources import lineage_block as resource_lineage_block
     from .test_domain_resource_read import lineage_block as domain_lineage_block
 
+    if _exact_targets is not None:
+        # Private server-owner reuse, not a new HTTP/client selection contract.
+        configured = {target.grant: target for target in policy.targets}
+        if (
+            not _exact_targets
+            or len(_exact_targets) > 24
+            or any(configured.get(target.grant) != target for target in _exact_targets)
+        ):
+            raise AuthorityError("TEST_READ_POLICY_EXACT_TARGET_NOT_CONFIGURED")
+        if expected_selection_digest is not None:
+            raise AuthorityError("TEST_READ_SELECTION_KEY_MISMATCH")
     selected = (
         resolve(policy, context, connection)
-        if (
+        if _exact_targets is None
+        and (
             policy.publishedOntologyIds
             or getattr(policy, "publishedResources", ())
             or getattr(policy, "registeredResources", ())
@@ -125,7 +146,10 @@ def prepare(policy, grants, context, connection, key, expected_selection_digest=
     elif expected_selection_digest is not None:
         raise AuthorityError("TEST_READ_SELECTION_KEY_MISMATCH")
     dynamic = {t.resource for t in selected.targets} if selected else set()
-    targets = {t.grant: t for t in policy.targets}
+    targets = {
+        t.grant: t
+        for t in (policy.targets if _exact_targets is None else _exact_targets)
+    }
     for target in selected.targets if selected else ():
         if target.grant in targets and targets[target.grant].digest != target.digest:
             raise AuthorityError("TEST_READ_POLICY_SNAPSHOT_CHANGED")
@@ -257,6 +281,9 @@ def install_test_read_access(policy, grants, authorizer):
         )
 
     def install(app, authenticate, require_csrf, boundary_policy):
+        # Expose the actual loaded, frozen owner policy to the history owner.
+        app.state.test_resource_read_policy = policy
+
         def run(request, operation):
             if request.query_params:
                 raise WorkbenchBoundaryError("REQUEST_INVALID", 422)

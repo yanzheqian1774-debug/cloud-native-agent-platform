@@ -4,6 +4,7 @@ from fastapi import Query, Request
 from pydantic import Field
 
 from . import conversation_goal_slots as slots
+from .conversation_current_work import projection, require_write
 from .conversation_goal_adoption import AdoptGoal, from_app
 from .workbench_bff_schemas import StrictWorkbenchModel
 
@@ -15,8 +16,17 @@ class SaveGoalJournal(StrictWorkbenchModel):
 
 def _view(c, records, ctx, conversation, goal):
     original = slots.owned(c, records, ctx, conversation, goal)
+    journal = slots.read(c, records, ctx, conversation, goal)
     return {
-        **slots.read(c, records, ctx, conversation, goal),
+        "currentWork": projection(
+            c,
+            records,
+            ctx,
+            conversation,
+            journal["state"],
+            root_message=original["root_message_id"],
+        ),
+        **journal,
         "goalId": goal,
         "goalDigest": original["record_digest"],
         "rootMessageId": original["root_message_id"],
@@ -161,6 +171,17 @@ def install(app, records, safe):
     def save(request: Request, conversation: str, goal: str, body: SaveGoalJournal):
         def operation(ctx):
             with records.connect() as c:
+                original = slots.owned(c, records, ctx, conversation, goal, lock=True)
+                previous = slots.read(c, records, ctx, conversation, goal, lock=True)
+                require_write(
+                    c,
+                    records,
+                    ctx,
+                    conversation,
+                    previous["state"],
+                    body.state,
+                    root_message=original["root_message_id"],
+                )
                 slots.save(
                     c,
                     records,

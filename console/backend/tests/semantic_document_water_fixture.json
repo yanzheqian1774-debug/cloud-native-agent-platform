@@ -1,0 +1,59 @@
+{
+  "syntheticFixtureOnly": true,
+  "source": {
+    "confirmedScope": null,
+    "documents": [
+      {
+        "id": "water-notice-pair-originals",
+        "role": "SUBMISSION",
+        "text": "# 两份停水通知原文合订件（全合成）\n仅将原文按顺序拼接，未合并或改写业务字段。\n## 通知原文\n\n# 园区临时停水通知A（全合成）\n发布渠道：合成物业通知群\n记录时间：2026年11月28日10:00（合成）\n停水时段：2026年11月30日09:00—13:00\n影响楼栋：A座、B座\n咨询联系人：物业值班岗，具体联系人待确认\n恢复安排：另行通知，通知时间未明确\n请提前安排个人用水。本通知未提供临时取水点信息。\n\n---\n\n# 园区临时停水通知B（全合成）\n发布渠道：合成园区公告栏\n记录时间：2026年11月28日11:00（合成）\n停水时段：2026年11月30日10:00—15:00\n影响楼栋：A座\n咨询联系人：见通知群，具体联系人未明确\n恢复安排：待补充\n本通知没有说明是否替代其他版本，也未说明B座是否已排除。\n",
+        "title": "两份园区临时停水通知原文（全合成）"
+      },
+      {
+        "id": "water-notice-review-policy",
+        "role": "POLICY",
+        "scope": "园区临时停水通知核对",
+        "text": "# 园区临时停水通知核对规则（全合成）\n仅核对原文一致性与办理信息完整性，不决定真实停水安排，不发送或发布通知。\n## 通知原文\n核对两份原文的停水时段和影响楼栋是否一致；两个不同值都必须保留，不因发布时间靠后就自动采用后者。\n咨询联系人与恢复安排存在“待确认、未明确、待补充”等文字时，只能标记待确认，不得补造姓名、电话、恢复时间或供水承诺。\n## 版本生效确认\n需要已有明确依据说明哪一份有效、是否取代另一份；缺少这个章节就指出未提供正式版本确认记录。\n",
+        "title": "园区临时停水通知核对规则（全合成）"
+      }
+    ],
+    "schemaVersion": "document-review-source.v1",
+    "synthetic": true
+  },
+  "rules": [
+    {
+      "code": "shutdown_window",
+      "name": "两份通知停水时段一致性",
+      "kind": "SINGLE_VALUE_FIELD",
+      "section": "通知原文",
+      "field": "停水时段"
+    },
+    {
+      "code": "affected_buildings",
+      "name": "影响楼栋声明一致性",
+      "kind": "SINGLE_VALUE_FIELD",
+      "section": "通知原文",
+      "field": "影响楼栋"
+    },
+    {
+      "code": "contact",
+      "name": "联系对象是否明确",
+      "kind": "SINGLE_VALUE_FIELD",
+      "section": "通知原文",
+      "field": "咨询联系人"
+    },
+    {
+      "code": "restoration",
+      "name": "恢复安排是否明确",
+      "kind": "SINGLE_VALUE_FIELD",
+      "section": "通知原文",
+      "field": "恢复安排"
+    },
+    {
+      "code": "effective_version",
+      "name": "是否提供有效通知版本确认记录",
+      "kind": "REQUIRED_SECTION",
+      "section": "版本生效确认"
+    }
+  ]
+}

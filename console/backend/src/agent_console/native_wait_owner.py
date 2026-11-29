@@ -111,10 +111,10 @@ class NativeWaitOwner:
         if contract is not None:
             from .native_question_contracts import validate_contract
 
-            if (cp.executor_id, cp.executor_revision) != (
-                "native-document-review",
-                "7",
-            ):
+            if (cp.executor_id, cp.executor_revision) not in {
+                ("native-document-review", "7"),
+                ("native-document-review", "8"),
+            }:
                 raise AuthorityError("NATIVE_WAIT_TYPED_QUESTION_NOT_ENABLED")
             validate_contract(contract)
             p, _ = PreparedExecutionStore(c).read(
@@ -344,7 +344,10 @@ class NativeWaitOwner:
             interpretation = answer.get("verifiedInterpretation")
             if (
                 (cp.executor_id, cp.executor_revision)
-                != ("native-document-review", "7")
+                not in {
+                    ("native-document-review", "7"),
+                    ("native-document-review", "8"),
+                }
                 or not isinstance(interpretation, dict)
                 or interpretation.get("schemaVersion")
                 != "native-verified-question-answer.v1"

@@ -1,3 +1,4 @@
+import {withCurrentWorkForRoute,withCurrentWork} from './current-work.fixture';
 import {routedUnderstandingFailure} from '../../src/problems/sourceInputFeedback';
 import {routingReceiptNotice} from '../../src/problems/conversationRoutingReceipt';
 import {test,expect,type Page} from '@playwright/test';
@@ -8,7 +9,7 @@ async function fixture(page:Page,phase='PLAN',enabled=true,typed=false){
   messages:[{message_id:'original',content:'帮我检查交接材料',author_id:'human:alice',disposition:'GOAL_RECORDED',request_key:'original'}] as Record<string,unknown>[],version:1,last:null as Record<string,unknown>|null,
   journal:{version:7,state:{key:'original-work',phase,pending:phase==='PLAN'?'planning':phase==='EXECUTE'?'execute':undefined,error:phase==='EXECUTE'?'上次执行结果尚待核实':undefined,question:'帮我检查交接材料',problem,messages:[{id:'user:original',text:'帮我检查交接材料'}],log:['原工作已保存'],...(phase==='RUNNING'?{execution:digest}:{})}}};
  await page.route('**/api/**',async route=>{
-  const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.method()==='POST'?req.postDataJSON():null,result=(value:unknown)=>route.fulfill({json:{result:value}});
+  const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.method()==='POST'?req.postDataJSON():null,result=(value:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),value,'human:alice')}});
   if(req.method()!=='GET')state.writes.push(path);
   if(path.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:alice',tenantId:'tenant',securityDomain:'domain'},csrfToken:'csrf',session:{}}});
   if(path.endsWith('/development-administrator'))return result({enabled:false});
@@ -120,7 +121,7 @@ test('planning answer routes once to the exact original question and reuses its 
  const original={invocation:{target:{invocation_id:'planning-original',suggestion_context_id:'planning-context',request_revision:1,problem:{problem:ref}}},result:{technical_status:'SUCCEEDED',kind:'NEEDS_CLARIFICATION',questions:['请确认需要核对哪个环境？']},facts_status:'RECORDED'};
  Object.assign(s.journal.state,{planning:original,source:{source:{resource_id:'source',revision_id:'1',digest:'f'.repeat(64)},name:'交接资料',periods:[],sourceSchema:'document-review-source.v1',synthetic:true}});
  s.messages.push({message_id:'planning-question',request_key:'original-work:planning-question:planning-original',kind:'SOURCE',content:'请确认需要核对哪个环境？',facts:{source:{kind:'PLANNING',invocationId:'planning-original',contextId:'planning-context',requestRevision:1,target:original.invocation.target.problem},observation:{state:'SUCCEEDED',resultKind:'NEEDS_CLARIFICATION',questions:original.result.questions}}});s.version++;
- await page.route('**/conversations/routing/journey',route=>{const req=route.request();if(req.method()==='POST'){const body=req.postDataJSON();expect(body.expectedVersion).toBe(s.journal.version);s.journal.version++;s.journal.state=body.state;}return route.fulfill({json:{result:s.journal}})});
+ await page.route('**/conversations/routing/journey',route=>{const req=route.request();if(req.method()==='POST'){const body=req.postDataJSON();expect(body.expectedVersion).toBe(s.journal.version);s.journal.version++;s.journal.state=body.state;}return route.fulfill({json:{result:withCurrentWork(s.journal,'human:alice')}})});
  await page.route('**/understanding-results/**/route*',route=>{const request=s.modelCalls.at(-1)!;const message=s.messages.find(m=>m.message_id===request.conversationMessageId)!;return route.fulfill({json:{result:{relation:'CURRENT_QUESTION',messageId:message.message_id,originalText:message.content,target:{kind:'PLANNING',journalVersion:7,journeyKey:'original-work',problemId:'problem',invocationId:'planning-original'}}}})});
  await page.route('**/question-activity-input',route=>route.fulfill({json:{result:{state:'READY',planningRequest:{target:{},policy:{},output_language:'zh',answers:[],idempotency_key:'current-planning'}}}}));
  await page.route('**/planning-v2/preflight',route=>route.fulfill({json:{result:{}}}));

@@ -27,7 +27,16 @@ def resource_content(
     definition_query=False,
     durable_wait=False,
     typed_questions=False,
+    semantic_advice=False,
 ):
+    if semantic_advice and not (
+        typed_questions
+        and durable_wait
+        and rule_bound
+        and confirmed_user_scope
+        and bound_employee
+    ):
+        raise ValueError("SEMANTIC_EXACT_TYPED_RULE_EXECUTOR_REQUIRED")
     if definition_query and not rule_bound:
         raise ValueError("DOCUMENT_RULE_BINDING_REQUIRED")
     validate_source(source)
@@ -43,8 +52,12 @@ def resource_content(
         capabilities=list(OPERATIONS),
     )
     skill["operations"] = [op for op in skill["operations"] if op["name"] in OPERATIONS]
+    from .native_semantic_document_skill import NativeSemanticDocumentSkillExecutor
+
     revision = (
-        NativeTypedQuestionDocumentSkillExecutor
+        NativeSemanticDocumentSkillExecutor
+        if semantic_advice
+        else NativeTypedQuestionDocumentSkillExecutor
         if typed_questions
         else NativeDurableDocumentSkillExecutor
         if durable_wait

@@ -1,9 +1,10 @@
+import {withCurrentWorkForRoute} from './current-work.fixture';
 import {test,expect} from '@playwright/test';
 import {dialogueCapability,catalogueDialogueResult} from './conversation-catalogue.fixture';
 for(const mode of ['QA','FRAGMENT']as const)test('dialogue real turn sends only actual text and preserves prior history '+mode,async({page})=>{
  const calls:Record<string,unknown>[]=[],writes:string[]=[],messages:Record<string,unknown>[]=[{message_id:'question-original',sequence:1,author_id:'human:ordinary',content:'请说明通知中的日期',request_key:'first-key',created_at:'2026-11-28T00:00:00Z'}];
  let journal:{version:number;state:Record<string,unknown>|null}={version:1,state:{key:'actual-first-question',phase:'UNDERSTAND',understandingProtocol:3,userMessageId:'question-original',question:'请说明通知中的日期',messages:[{id:'user:question-original',text:'请说明通知中的日期'}],log:[]}},messageVersion=1;
- await page.route('**/api/**',async route=>{const req=route.request(),path=new URL(req.url()).pathname,post=req.method()==='POST',body=post?req.postDataJSON():null;const result=(value:unknown)=>route.fulfill({json:{result:value}});if(post)writes.push(path);const chat={conversation_id:'dialogue-chat',title:'原会话自然接续',version:messageVersion,created_at:'2026-11-28T00:00:00Z'};
+ await page.route('**/api/**',async route=>{const req=route.request(),path=new URL(req.url()).pathname,post=req.method()==='POST',body=post?req.postDataJSON():null;const result=(value:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),value,'human:ordinary')}});if(post)writes.push(path);const chat={conversation_id:'dialogue-chat',title:'原会话自然接续',version:messageVersion,created_at:'2026-11-28T00:00:00Z'};
   if(path.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:ordinary',tenantId:'tenant',securityDomain:'domain'},csrfToken:'synthetic-csrf',session:{}}});
   if(path.endsWith('/development-administrator'))return result({enabled:false});
   if(path.endsWith('/conversations/capabilities'))return result({enabled:true,historyMessagePaging:true,historyReadPreparation:true});

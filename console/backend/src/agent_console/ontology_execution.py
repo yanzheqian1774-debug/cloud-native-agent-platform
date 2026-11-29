@@ -165,12 +165,15 @@ def validate_semantics(connection, scope, preparation, participant):
         NativeDurableDocumentSkillExecutor,
         NativeRuleDocumentSkillExecutor,
     )
+    from .native_semantic_document_skill import NativeSemanticDocumentSkillExecutor
     from .native_typed_document_skill import NativeTypedQuestionDocumentSkillExecutor
     from .sales_ontology_executor import SalesOntologyExecutor
 
     expected = (
         (
-            NativeTypedQuestionDocumentSkillExecutor
+            NativeSemanticDocumentSkillExecutor
+            if participant.executor_revision == "8"
+            else NativeTypedQuestionDocumentSkillExecutor
             if participant.executor_revision == "7"
             else NativeDurableDocumentSkillExecutor
             if participant.executor_revision == "6"
@@ -232,6 +235,7 @@ def document_mapping_digest(mapping, binding):
         NativeDurableDocumentSkillExecutor,
         NativeRuleDocumentSkillExecutor,
     )
+    from .native_semantic_document_skill import NativeSemanticDocumentSkillExecutor
     from .native_typed_document_skill import NativeTypedQuestionDocumentSkillExecutor
 
     if mapping["source_snapshot"] != binding.source.model_dump(mode="json"):
@@ -241,6 +245,7 @@ def document_mapping_digest(mapping, binding):
         NativeDefinitionQuerySkillExecutor.revision,
         NativeDurableDocumentSkillExecutor.revision,
         NativeTypedQuestionDocumentSkillExecutor.revision,
+        NativeSemanticDocumentSkillExecutor.revision,
     )
     participants = mapping["participants"]
     if not participants or any(

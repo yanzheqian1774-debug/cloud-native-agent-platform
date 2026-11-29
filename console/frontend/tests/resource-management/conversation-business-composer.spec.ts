@@ -1,3 +1,4 @@
+import {withCurrentWorkForRoute} from './current-work.fixture';
 import {test,expect} from '@playwright/test';
 for(const mode of ['ROUTING','UNAVAILABLE','MOBILE','READ_ERROR','QUESTION','QUESTION_MISMATCH']as const)test('saved business input remains visible through auxiliary loading '+mode,async({page})=>{
  if(mode==='MOBILE')await page.setViewportSize({width:390,height:844});
@@ -7,7 +8,7 @@ for(const mode of ['ROUTING','UNAVAILABLE','MOBILE','READ_ERROR','QUESTION','QUE
  const messages=[{message_id:'question-original',sequence:1,author_id:'human:ordinary',content:'原普通问题',disposition:'GOAL_RECORDED',request_key:'original-user',created_at:'2026-11-28T00:00:00Z'},{message_id:'answer-original',sequence:2,author_id:'human:ordinary',kind:'SOURCE',content:response.answer,facts:{assistantResponse:true,invokedBy:'human:ordinary',requestKey:'original-request',userMessageId:'question-original',state:'SUCCEEDED',response,source:{kind:'DRAFT',invocationId:response.invocationId}},created_at:'2026-11-28T00:00:01Z'}];
  await page.addInitScript(()=>{(window as unknown as {draftFocusCount:number}).draftFocusCount=0;window.addEventListener('focus',()=>{(window as unknown as {draftFocusCount:number}).draftFocusCount++})});
  page.on('pageerror',e=>console.log('BROWSER_ERROR',e.message));
- await page.route('**/api/**',async route=>{const req=route.request(),url=new URL(req.url()),p=url.pathname;if(!p.startsWith('/api/'))return route.continue();requests.push(req.method()+' '+p);if(req.method()!=='GET')writes.push(p);const result=(v:unknown)=>route.fulfill({json:{result:v}});
+ await page.route('**/api/**',async route=>{const req=route.request(),url=new URL(req.url()),p=url.pathname;if(!p.startsWith('/api/'))return route.continue();requests.push(req.method()+' '+p);if(req.method()!=='GET')writes.push(p);const result=(v:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),v,'human:ordinary')}});
   if(p.endsWith('/session')){return route.fulfill({json:{principal:{principalId:'human:ordinary',tenantId:'tenant',securityDomain:'domain'},csrfToken:'current-synthetic-csrf',session:{}}})}
   if(p.endsWith('/development-administrator'))return result({enabled:false});
   if(p.endsWith('/conversations/capabilities'))return result({enabled:true,historyMessagePaging:true,historyReadPreparation:true});

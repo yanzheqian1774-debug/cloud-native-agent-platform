@@ -1,8 +1,9 @@
+import {withCurrentWorkForRoute} from './current-work.fixture';
 import {test,expect,type Page} from '@playwright/test';
 async function directFixture(page:Page,firstKind='DIRECT_ANSWER'){
  const state={availableSources:[] as Record<string,unknown>[],missingResult:false,notDispatched:false,lastResult:null as Record<string,unknown>|null,recoveries:0,calls:[] as Record<string,unknown>[],sources:0,writes:[] as string[],journal:{version:0,state:{key:'new-question',phase:'UNDERSTAND',question:'解释一下资料核对的方法',userMessageId:'q1',messages:[{id:'user:1',text:'解释一下资料核对的方法'}],log:[]} as Record<string,unknown>},messages:[{message_id:'q1',content:'解释一下资料核对的方法',author_id:'human:ordinary',disposition:'GOAL_RECORDED'}] as Record<string,unknown>[],version:1};
  await page.route('**/api/**',async route=>{
-  const req=route.request(),path=new URL(req.url()).pathname,body=req.method()==='POST'?req.postDataJSON():null,result=(value:unknown)=>route.fulfill({json:{result:value}});
+  const req=route.request(),path=new URL(req.url()).pathname,body=req.method()==='POST'?req.postDataJSON():null,result=(value:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),value,'human:ordinary')}});
   if(req.method()!=='GET')state.writes.push(path);
   if(path.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:ordinary',tenantId:'tenant',securityDomain:'domain'},csrfToken:'csrf',session:{}}});
   if(path.endsWith('/development-administrator'))return result({enabled:false});
@@ -358,7 +359,7 @@ for(const longDescription of [false,true])test(`corrected task keeps canonical g
   const body=route.request().postDataJSON(),input=JSON.parse(body.content);state.calls.push(body);
   expect(input.messages.at(-1).text).toBe(description);expect(input.previousQuestion).toBe('需要按哪份规范检查完整性？');expect(body.predecessorInvocationId).toBe('previous-understanding');
   const response={state:'SUCCEEDED',resultKind:'DRAFT_READY',invocationId:'corrected-understanding',contextId:'corrected-context',turnId:'corrected-turn',turnVersion:2,draft:{title,description},conversationDelivery:{state:'SAVED',messageId:'corrected-answer'}};
-  state.messages.push({message_id:'corrected-answer',kind:'SOURCE',content:description,facts:{assistantResponse:true,state:'SUCCEEDED',response}});state.version++;return route.fulfill({json:{result:response}});
+  state.messages.push({message_id:'corrected-answer',kind:'SOURCE',content:description,facts:{assistantResponse:true,state:'SUCCEEDED',response}});state.version++;return route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),response,'human:ordinary')}});
  });
  const criteria:Record<string,unknown>[]=[],planning:Record<string,unknown>[]=[],creates:Record<string,unknown>[]=[];
  await page.route('**/api/workbench/v1/problems',route=>{

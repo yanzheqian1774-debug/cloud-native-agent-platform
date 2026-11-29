@@ -126,6 +126,9 @@ class PreparedNativeCoordinator:
                 NativeLoopSkillExecutor,
                 NativeValidatedLoopSkillExecutor,
             )
+            from .native_semantic_document_skill import (
+                NativeSemanticDocumentSkillExecutor,
+            )
             from .native_typed_document_skill import (
                 NativeTypedQuestionDocumentSkillExecutor,
             )
@@ -139,6 +142,7 @@ class PreparedNativeCoordinator:
                 NativeDefinitionQuerySkillExecutor.revision,
                 NativeDurableDocumentSkillExecutor.revision,
                 NativeTypedQuestionDocumentSkillExecutor.revision,
+                NativeSemanticDocumentSkillExecutor.revision,
                 NativeLoopSkillExecutor.revision,
                 NativeValidatedLoopSkillExecutor.revision,
             )

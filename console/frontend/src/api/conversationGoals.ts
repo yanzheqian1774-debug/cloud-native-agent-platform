@@ -1,9 +1,15 @@
 import {conversationRequest} from './privateConversation';
+export type CurrentWork={version:'conversation-current-work.v1';canContinue:boolean;originator:{principalId:string}|null;reason:string};
+export function canContinueCurrentWork(value:unknown,principal:string){
+ if(!value||typeof value!=='object')return false;
+ const v=value as Partial<CurrentWork>;
+ return v.version==='conversation-current-work.v1'&&v.canContinue===true&&v.originator?.principalId===principal&&['CURRENT_WORK_OWNER','NO_CURRENT_WORK'].includes(String(v.reason));
+}
 export type ConversationGoal={goalId:string;goalDigest:string;rootMessageId:string;title:string;createdAt:string};
 export type GoalReference=Pick<ConversationGoal,'goalId'|'goalDigest'>;
 export type GoalPage={items:ConversationGoal[];hasMore:boolean;nextCursor:string|null};
 export type GoalReceipt={conversationId:string;commandId:string;state:'NOT_RECORDED'}|({conversationId:string;commandId:string;state:'RECORDED'}&GoalReference);
-export type GoalJournal<T=unknown>={version:number;state:T|null;goalId:string;goalDigest:string;rootMessageId:string;goalMode:'INDEPENDENT_GOAL'};
+export type GoalJournal<T=unknown>={currentWork?:CurrentWork;version:number;state:T|null;goalId:string;goalDigest:string;rootMessageId:string;goalMode:'INDEPENDENT_GOAL'};
 export const goalPath=(chat:string)=>'/'+encodeURIComponent(chat)+'/goals';
 export const conversationJourneyPath=(chat:string,goal?:GoalReference|null)=>goal?goalPath(chat)+'/'+encodeURIComponent(goal.goalId)+'/journey':'/'+encodeURIComponent(chat)+'/journey';
 export function verifyGoalReference(goal:GoalReference){if(typeof goal.goalId!=='string'||!goal.goalId||!/^[a-f0-9]{64}$/.test(goal.goalDigest))throw Error('CONVERSATION_GOAL_REFERENCE_INVALID');return goal}

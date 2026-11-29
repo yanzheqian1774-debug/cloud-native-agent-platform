@@ -1,3 +1,4 @@
+import {withCurrentWorkForRoute,sameOwnerWork} from './current-work.fixture';
 import type {CapabilityDetail} from '../../src/api/businessCapabilities';
 import type {BusinessRelationCommand} from '../../src/api/businessProcesses';
 import type {CapabilitySaveDraft} from '../../src/capabilities/CapabilityEditor';
@@ -11,7 +12,7 @@ async function fixture(page:Page){
  const state={links:[] as Record<string,unknown>[],preferences:{version:0,state:{query:'',layout:'cards',favoritesOnly:false,favorites:[] as string[],scrollTop:0},commandId:null as string|null,replayed:false},preferenceWrites:[] as Record<string,unknown>[],preferenceConflict:false,preferenceLost:false,runtime:false,work,journal:{version:0,contractDigest:'d'.repeat(64),sourceMessageId:'source-message',state:null as Record<string,unknown>|null},journalWrites:[] as Record<string,unknown>[],journalUnknown:false,answerUnknown:false,answerWrites:[] as Record<string,unknown>[],published:false,deny:false,unknown:false,contractMismatch:false,writes:[] as {commandId:string;reason:string}[],sources:[] as {idempotencyKey:string;expectedVersion:number;source:{kind:string;target:Record<string,string>}}[],saves:[] as {revision:typeof revision;expectedVersion:number;commandId:string}[]};
  await page.route('**/api/**',async route=>{
   const path=new URL(route.request().url()).pathname;
-  const json=(result:unknown)=>route.fulfill({json:{schemaVersion:'workbench-operation.v1',result,continuationIds:[]}});
+  const json=(result:unknown)=>route.fulfill({json:{schemaVersion:'workbench-operation.v1',result:withCurrentWorkForRoute(route.request().url(),result,'human:tester'),continuationIds:[]}});
   if(path.endsWith('/session'))return route.fulfill({json:{schemaVersion:'workbench-session.v1',principal:{principalId:'human:tester',tenantId:'tenant',securityDomain:'domain'},session:{expiresAt:'2099-01-01',idleExpiresAt:'2099-01-01'},csrfToken:'csrf-test'}});
   if(path.endsWith('/business-capabilities/domains'))return json({domains:['运营管理'],hasUnassigned:true,readableFavoriteCount:state.preferences.state.favorites.filter(id=>id==='handover').length});
   if(path.endsWith('/business-capabilities/preferences')){
@@ -227,7 +228,7 @@ for(const mode of ['stream','lost','unavailable','adaptive'] as const)test('orig
 
 for(const lost of [false,true])test('clarification answer continues same capability work without duplicate answer '+lost,async({page})=>{
  const state=await fixture(page);state.published=true;state.answerUnknown=lost;const requests:Record<string,unknown>[]=[];
- await page.route('**/conversations/original/journey',route=>route.fulfill({json:{result:{version:1,state:{key:'original-question',phase:'CLARIFY',question:'原有待补充问题',messages:[],sources:[],log:[]}}}}));
+ await page.route('**/conversations/original/journey',route=>route.fulfill({json:{result:{currentWork:sameOwnerWork('human:tester'),version:1,state:{key:'original-question',phase:'CLARIFY',question:'原有待补充问题',messages:[],sources:[],log:[]}}}}));
  const root='capability:'+'d'.repeat(64)+':planning',followup='capability-followup:'+createHash('sha256').update(JSON.stringify(['d'.repeat(64),'clarification-one'])).digest('hex');
  await page.route('**/capability-planning-input',route=>{const request=route.request().postDataJSON();return route.fulfill({json:{result:{state:'CAPABILITY_READY_FOR_GOVERNED_PLANNING',planningRequest:{target:{problem:{resource_id:'new-problem'}},idempotency_key:request.idempotencyKey,answers:['保留固定范围'],policy:{},output_language:'zh-CN'},capabilitySource:{conversationId:'original',sourceMessageId:'source-message',contractDigest:'d'.repeat(64)}}}})});
  await page.route('**/planning-v2/preflight',route=>route.fulfill({json:{result:{dispatch_count:0}}}));
@@ -615,7 +616,7 @@ for(const mode of ['normal','source-lost','capability-lost','draft-return','draf
  let saved:CapabilityDetail,relation:BusinessRelationCommand;const capabilityWrites:CapabilitySaveDraft[]=[],relationWrites:BusinessRelationCommand[]=[];
  await page.route('**/api/workbench/v1/business-processes/**',route=>{
   const path=new URL(route.request().url()).pathname;
-  const json=(result:unknown)=>route.fulfill({json:{schemaVersion:'workbench-operation.v1',result}});
+  const json=(result:unknown)=>route.fulfill({json:{schemaVersion:'workbench-operation.v1',result:withCurrentWorkForRoute(route.request().url(),result,'human:tester')}});
   if(path.endsWith('/capability-relations')&&route.request().method()==='POST'){
    relation=route.request().postDataJSON();relationWrites.push(relation);
    if(mode==='source-lost')return route.abort('failed');
@@ -626,7 +627,7 @@ for(const mode of ['normal','source-lost','capability-lost','draft-return','draf
  });
  await page.route('**/api/workbench/v1/business-capabilities**',route=>{
   const path=new URL(route.request().url()).pathname;
-  const json=(result:unknown)=>route.fulfill({json:{schemaVersion:'workbench-operation.v1',result}});
+  const json=(result:unknown)=>route.fulfill({json:{schemaVersion:'workbench-operation.v1',result:withCurrentWorkForRoute(route.request().url(),result,'human:tester')}});
   if(path.endsWith('/business-capabilities')&&route.request().method()==='POST'){const command=route.request().postDataJSON();capabilityWrites.push(command);saved={revision:command.revision,digest,state:'DRAFT',aggregateVersion:1,headRevisionId:command.revision.revision_id,publishedRevisionId:null,currentDraftRevisionId:command.revision.revision_id,executionAuthorized:false};if(mode==='capability-lost')return route.abort('failed');return json({accepted:true})}
   if(saved&&path.includes('/revisions/'))return json(saved);
   return route.fallback();

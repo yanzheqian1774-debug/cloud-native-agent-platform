@@ -1,3 +1,4 @@
+import {withCurrentWorkForRoute} from './current-work.fixture';
 import {test,expect,type Page} from '@playwright/test';
 
 async function fixture(page:Page){
@@ -5,7 +6,7 @@ async function fixture(page:Page){
  const digest='d'.repeat(64),problemDigest='b'.repeat(64);
  await page.route('**/api/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;
-  const result=(value:unknown)=>route.fulfill({json:{result:value}});
+  const result=(value:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),value,'human:ordinary')}});
   if(request.method()!=='GET'){state.writes.push(path);return route.fulfill({status:405,json:{reasonCode:'READ_ONLY_TEST'}})}
   if(path.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:ordinary',tenantId:'tenant',securityDomain:'domain'},csrfToken:'csrf',session:{}}});
   if(path.endsWith('/development-administrator'))return result({enabled:false});

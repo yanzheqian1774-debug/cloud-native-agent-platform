@@ -1,8 +1,9 @@
+import {withCurrentWorkForRoute} from './current-work.fixture';
 import {test,expect,type Page} from '@playwright/test';
 const prompt='帮我分析一下最近的销售情况，看看哪里出了问题';
 async function fixture(page:Page){
  const state={title:prompt,journal:{version:0,state:null as Record<string,unknown>|null},messages:[] as Record<string,unknown>[],modelCalls:0};
- await page.route('**/api/**',async route=>{const p=new URL(route.request().url()).pathname,method=route.request().method(),body=method==='POST'?route.request().postDataJSON():null;const result=(r:unknown)=>route.fulfill({json:{result:r}});
+ await page.route('**/api/**',async route=>{const p=new URL(route.request().url()).pathname,method=route.request().method(),body=method==='POST'?route.request().postDataJSON():null;const result=(r:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),r,'human:development-admin')}});
  if(p.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:development-admin',tenantId:'tenant',securityDomain:'domain'},csrfToken:'csrf',session:{}}});
  if(p.endsWith('/development-administrator'))return result({enabled:true});
  if(p.endsWith('/conversations/capabilities'))return result({enabled:true});
@@ -370,7 +371,7 @@ for(const approvalChanged of [false,true])test('unknown planning needs independe
  const s=await fixture(page);let prepares=0,calls=0,approved=false,attempts=0;
  s.journal={version:3,state:{key:'k',question:'检查上线交接说明是否完整',phase:'PLAN',pending:'planning',error:'Error: 原结果待核实',messages:[{id:'user:q',text:'检查上线交接说明是否完整'}],log:['原问题已保存'],problem:{business_problem_id:'original-problem'}}};
  const old={invocation:{target:{invocation_id:'old'},request:{idempotency_key:'k:planning'}},result:{technical_status:'OUTCOME_UNKNOWN',kind:null}};
- await page.route('**/planning-v2/requests/**/read-only',route=>route.fulfill({json:{result:old}}));
+ await page.route('**/planning-v2/requests/**/read-only',route=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),old,'human:development-admin')}}));
  await page.route('**/planning-v2/recoveries/for-invocation/old?**',route=>route.fulfill({json:{result:{state:prepares?(approved?'AUTHORIZED':'AUTHORIZATION_PENDING'):'NOT_REQUESTED',original_outcome:'OUTCOME_UNKNOWN',recovery_id:prepares?'recovery-1':undefined,new_request_key:'fresh'}}}));
  await page.route('**/planning-v2/recoveries',route=>{prepares++;expect(route.request().postDataJSON().conversation_id).toBe('new');return route.fulfill({json:{result:{state:'AUTHORIZATION_PENDING',original_outcome:'OUTCOME_UNKNOWN',recovery_id:'recovery-1'}}})});
  await page.route('**/planning-v2/recoveries/recovery-1/continue',route=>{if(approvalChanged&&++attempts===1){approved=false;return route.fulfill({json:{result:{invocation:{target:{invocation_id:'fresh'},request:{idempotency_key:'fresh'}},result:{technical_status:'AUTHORIZATION_PENDING',kind:null}}}})}calls++;return route.fulfill({json:{result:{invocation:{target:{invocation_id:'fresh'},request:{idempotency_key:'fresh'}},result:{technical_status:'SUCCEEDED',kind:'NEEDS_CLARIFICATION',questions:['需要检查哪个上线环境？']}}}})});

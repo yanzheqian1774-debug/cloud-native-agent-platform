@@ -1,6 +1,6 @@
 import {useEffect,useEffectEvent,useLayoutEffect,useRef,useState} from 'react';
 import {readWorkbenchSession,type WorkbenchSession} from '../api/businessWorkspace';
-import {readConversationJournal,saveConversationJournal,type GoalReference} from '../api/conversationGoals';
+import {readConversationJournal,saveConversationJournal,canContinueCurrentWork,type GoalReference} from '../api/conversationGoals';
 import {parseSelectionCommand,readCatalogueSelection,selectCatalogueSource,validateSelectionReceipt,journalCarriesSelection,selectionCommandFromRecord,selectionVersion,inferenceSelectionVersion,sameSelectionRecord,type CatalogueSelectionCommand} from '../api/catalogueSourceSelection';
 import {conversationScope} from './conversationViewState';
 import {saveViewString} from './workViewState';
@@ -48,7 +48,7 @@ export function useCatalogueSelection(context:CatalogueSelectionContext|undefine
     candidate=view.candidates.find(item=>item.token===command!.candidateToken)!;if(!candidate)throw Error('CATALOGUE_SELECTION_PENDING_CANDIDATE_CHANGED');
    }else{
     if(recover){setUnknown(false);setNotice('未找到本地待核实命令，请先核对原会话记录。');return}
-    const journal=await readConversationJournal<Record<string,unknown>>(context.chat,context.goal);await verify();const state=journal.state,draft=state?.draft,previous=state?.catalogueSelection;
+    const journal=await readConversationJournal<Record<string,unknown>>(context.chat,context.goal);await verify();if(!canContinueCurrentWork(journal.currentWork,session.principal.principalId))throw Error('CONVERSATION_CURRENT_WORK_READ_ONLY');const state=journal.state,draft=state?.draft,previous=state?.catalogueSelection;
     if(!state||!object(draft)||draft.invocationId!==result.invocationId||!['UNDERSTAND','CLARIFY','CREATE'].includes(String(state.phase))||['pending','error','problem','planning','run','execution'].some(k=>Boolean(state[k]))||!Number.isSafeInteger(journal.version))throw Error('CATALOGUE_SELECTION_CURRENT_WORK_CHANGED');
     if(inferred&&(!context.inferenceEnabled||view.autoSelection?.token!==candidate.token))throw Error('CATALOGUE_INFERENCE_UNAVAILABLE');
     command={...(inferred?{basis:'SYSTEM_INFERENCE_NOT_USER_CONFIRMATION' as const,sourceDecisionDigest:view.autoSelection!.sourceDecisionDigest}:{}),version:inferred?inferenceSelectionVersion:selectionVersion,requestKey:'catalogue:'+crypto.randomUUID(),invocationId:String(result.invocationId),expectedInvocationVersion:Number(result.aggregateVersion),frameDigest:view.frameDigest,candidateToken:candidate.token,expectedJournalVersion:journal.version,expectedGoalId:context.goal?.goalId??null,expectedPreviousSelectionDigest:object(previous)&&typeof previous.recordDigest==='string'?previous.recordDigest:null};
@@ -62,7 +62,7 @@ export function useCatalogueSelection(context:CatalogueSelectionContext|undefine
     if(value===undefined){const fresh=await verify();value=await selectCatalogueSource(context.chat,context.message,fresh.csrfToken,command)}
    }
    await verify();const receipt=validateSelectionReceipt(value,{command,candidate,conversation:context.chat,message:context.message,session});
-   const current=await readConversationJournal<Record<string,unknown>>(context.chat,context.goal);await verify();const state=current.state,proof=state?.catalogueSelection;
+   const current=await readConversationJournal<Record<string,unknown>>(context.chat,context.goal);await verify();if(!canContinueCurrentWork(current.currentWork,session.principal.principalId))throw Error('CONVERSATION_CURRENT_WORK_READ_ONLY');const state=current.state,proof=state?.catalogueSelection;
    if(!state||!object(proof)||!journalCarriesSelection(state,receipt)||!object(state.draft)||state.draft.invocationId!==command.invocationId||state.draft.inputSource!=null)throw Error('CATALOGUE_SELECTION_CURRENT_RECEIPT_CHANGED');
    if(view.criticalUnknowns?.length){if(live()){store(null);setUnknown(false);setNotice('资料已保存；仍需补充当前问题中的必要范围信息，原工作尚未开始。');await activeContext.onContinued()}return}
    if(['UNDERSTAND','CLARIFY'].includes(String(state.phase))){if(['pending','error','problem','planning','run','execution'].some(k=>Boolean(state[k])))throw Error('CATALOGUE_SELECTION_CURRENT_WORK_CHANGED');const fresh=await verify();const written=await saveConversationJournal<Record<string,unknown>>(context.chat,fresh.csrfToken,{expectedVersion:current.version,state:{...state,phase:'CREATE'}},context.goal);await verify();if(written.version!==current.version+1||!object(written.state)||written.state.phase!=='CREATE'||!journalCarriesSelection(written.state,receipt)||!object(written.state.draft)||written.state.draft.invocationId!==command.invocationId||written.state.draft.inputSource!=null)throw Error('CATALOGUE_SELECTION_CREATE_CAS_UNVERIFIED')}

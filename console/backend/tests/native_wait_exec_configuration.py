@@ -63,7 +63,8 @@ def isolated_dsn(dsn):
     parts = conninfo_to_dict(dsn)
     if (
         parts.get("host") != "127.0.0.1"
-        or parts.get("port") != "53428"
+        or parts.get("port") not in {"53428", "53449"}
+        or parts.get("hostaddr", "127.0.0.1") != "127.0.0.1"
         or not re.fullmatch(r"accounts324_[0-9a-f]{32}", parts.get("dbname", ""))
     ):
         raise ValueError("DISPOSABLE_DATABASE_REQUIRED")

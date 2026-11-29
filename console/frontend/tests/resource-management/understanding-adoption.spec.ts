@@ -1,3 +1,4 @@
+import {withCurrentWorkForRoute} from './current-work.fixture';
 import {test,expect,type Page} from '@playwright/test';
 const source={source:{resource_id:'source',revision_id:'1',digest:'a'.repeat(64)},sourceContentDigest:'b'.repeat(64),name:'交接材料',periods:[],sourceSchema:'document-review-source.v1',synthetic:true,assessment:{state:'READY',limitations:[]},completionCriteria:['返回材料缺口']};
 async function fixture(page:Page,needsData=false,retained?:Awaited<ReturnType<typeof freshState>>){
@@ -14,7 +15,7 @@ function freshState(needsData=false){
 }
 async function installRoutes(page:Page,state:ReturnType<typeof freshState>,initial:ReturnType<typeof freshState>['journal']['state']['draft']){
  await page.route('**/api/**',async route=>{
-  const req=route.request(),url=new URL(req.url()),p=url.pathname,b=req.method()==='POST'?req.postDataJSON():null,result=(v:unknown)=>route.fulfill({json:{result:v}});
+  const req=route.request(),url=new URL(req.url()),p=url.pathname,b=req.method()==='POST'?req.postDataJSON():null,result=(v:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),v,'human:alice')}});
   if(!p.startsWith('/api/'))return route.continue();
   if(b)state.writes.push(p);
   if(p.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:alice',tenantId:'tenant',securityDomain:'domain'},csrfToken:'csrf',session:{}}});

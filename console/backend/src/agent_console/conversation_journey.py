@@ -5,6 +5,7 @@ import json
 
 from psycopg.types.json import Jsonb
 
+from .conversation_current_work import projection, require_write
 from .fixed_work_sources_postgres import conversation_mode
 from .private_conversation import ConversationError
 from .request_timing import measured
@@ -29,14 +30,18 @@ def install(app, service, safe):
     @measured("conversation.journal_read")
     def read(ctx, identity):
         with service.connect() as c:
-            service.owned(c, ctx, identity)
+            chat = service.owned(c, ctx, identity)
             row = c.execute(
                 "SELECT version,state FROM private_conversation.journeys WHERE "
                 "tenant_id=%s AND security_domain=%s AND conversation_id=%s",
                 (*service.scope(ctx), identity),
             ).fetchone()
             mode = conversation_mode(c, ctx, identity)
+            authority = projection(
+                c, service, ctx, identity, row["state"] if row else None, chat=chat
+            )
         return {
+            "currentWork": authority,
             **(row or {"version": 0, "state": None}),
             **({"fixedWorkSource": mode} if mode else {}),
         }
@@ -45,14 +50,23 @@ def install(app, service, safe):
         if len(json.dumps(body.state).encode()) > 262144:
             raise ConversationError("JOURNEY_STATE_TOO_LARGE", 422)
         with service.connect() as c:
-            service.owned(c, ctx, identity, lock=True)
+            chat = service.owned(c, ctx, identity, lock=True)
             row = c.execute(
-                "SELECT version FROM private_conversation.journeys WHERE "
+                "SELECT version,state FROM private_conversation.journeys WHERE "
                 "tenant_id=%s AND security_domain=%s AND conversation_id=%s FOR UPDATE",
                 (*service.scope(ctx), identity),
             ).fetchone()
             if (row["version"] if row else 0) != body.expectedVersion:
                 raise ConversationError("JOURNEY_VERSION_CONFLICT")
+            authority = require_write(
+                c,
+                service,
+                ctx,
+                identity,
+                row["state"] if row else None,
+                body.state,
+                chat=chat,
+            )
             version = body.expectedVersion + 1
             c.execute(
                 "INSERT INTO private_conversation.journeys VALUES(%s,%s,%s,%s,%s,now()) "
@@ -64,6 +78,7 @@ def install(app, service, safe):
         return {
             "version": version,
             "state": body.state,
+            "currentWork": authority,
             **({"fixedWorkSource": mode} if mode else {}),
         }
 

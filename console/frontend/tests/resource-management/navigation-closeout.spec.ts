@@ -1,10 +1,11 @@
+import {withCurrentWorkForRoute} from './current-work.fixture';
 import {test,expect,type Page} from '@playwright/test';
 async function fixture(page:Page){
  const writes:string[]=[];
  const problem={business_problem_id:'legacy-only',revision_id:'old-r1',revision:1,title:'未关联会话的历史问题',description:'保留旧问题与修订',created_at:'2026-11-01T00:00:00Z',digest:'a'.repeat(64),status:'DRAFT',scope:{tenantId:'tenant',securityDomain:'domain'},owner_id:'human:ordinary',created_by:'human:ordinary',predecessor_revision_id:null};
  const second={...problem,business_problem_id:'legacy-second',revision_id:'old-r2',title:'另一项历史业务问题',description:'第二个独立问题的描述'};
  await page.route('**/api/**',route=>{
-  const request=route.request(),path=new URL(request.url()).pathname,result=(value:unknown)=>route.fulfill({json:{result:value}});
+  const request=route.request(),path=new URL(request.url()).pathname,result=(value:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),value,'human:ordinary')}});
   if(request.method()!=='GET'){writes.push(path);return route.fulfill({status:405,json:{reasonCode:'READ_ONLY_AUDIT'}})}
   if(path.startsWith('/api/internal/'))return route.fulfill({json:[]});
   if(path.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:ordinary',tenantId:'tenant',securityDomain:'domain'},csrfToken:'csrf',session:{}}});

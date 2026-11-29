@@ -103,6 +103,7 @@ def input_snapshot(connection, command, *, sales_v2_candidate=False):
         NativeRuleDocumentSkillExecutor,
         NativeUserScopeDocumentSkillExecutor,
     )
+    from .native_semantic_document_skill import NativeSemanticDocumentSkillExecutor
     from .native_typed_document_skill import NativeTypedQuestionDocumentSkillExecutor
 
     is_document = (
@@ -115,6 +116,7 @@ def input_snapshot(connection, command, *, sales_v2_candidate=False):
             NativeDocumentSkillExecutor.revision,
             NativeDurableDocumentSkillExecutor.revision,
             NativeTypedQuestionDocumentSkillExecutor.revision,
+            NativeSemanticDocumentSkillExecutor.revision,
             NativeEmployeeDocumentSkillExecutor.revision,
             NativeUserScopeDocumentSkillExecutor.revision,
             NativeRuleDocumentSkillExecutor.revision,

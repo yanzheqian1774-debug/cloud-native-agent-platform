@@ -126,6 +126,21 @@ class NativeDecisionJob:
 
     def run(self, progress):
         config = self.configuration
+        semantic = (
+            self.context["context"].get("documentSemanticMode")
+            == "document-semantic-advice.v1"
+        )
+        provider_context = self.context
+        if semantic:
+            # Exact schemas remain in action_schema; avoid sending them twice.
+            # No original document/rule/citation observation is removed.
+            provider_context = {
+                **self.context,
+                "tools": [
+                    {k: v for k, v in tool.items() if k != "inputSchema"}
+                    for tool in self.context["tools"]
+                ],
+            }
         document = {
             "model": config.native_model_id,
             "instructions": (
@@ -166,7 +181,11 @@ class NativeDecisionJob:
                 "to deploy. No private chain of thought; output only the"
                 " structured action."
             ),
-            "input": json.dumps(self.context, ensure_ascii=False),
+            "input": json.dumps(
+                provider_context,
+                ensure_ascii=False,
+                **({"separators": (",", ":")} if semantic else {}),
+            ),
             "background": False,
             "store": False,
             "max_output_tokens": config.maximum_output_tokens,
@@ -221,13 +240,27 @@ class NativeDecisionJob:
                 "employee duties. Report unsupported duties as limitations rather "
                 "than claiming they were performed."
             )
+        if semantic:
+            document["instructions"] += (
+                " For this semantic successor, keep deterministic rules unchanged. "
+                "For build_report, supply concise advisory findings and suggested "
+                "criteria with exact read line quotes/digests and citation indices. "
+                "These are suggestions, not truth, mandatory rules or approval. "
+                "Only short business explanations; no private reasoning. "
+                "No invented absence citations or scope. If not assessed say so. "
+                "Keep within the exposed small bounds; FINISH copies completionAnswer."
+            )
         if config.planning_model_policy:
             document.update(
                 reasoning={"effort": "low"},
                 service_tier="default",
                 prompt_cache_options={"mode": "explicit", "ttl": "30m"},
             )
-        payload = json.dumps(document, ensure_ascii=False).encode()
+        payload = json.dumps(
+            document,
+            ensure_ascii=False,
+            **({"separators": (",", ":")} if semantic else {}),
+        ).encode()
         if len(payload) > config.maximum_input_tokens:
             return {"failure": "NATIVE_DECISION_INPUT_LIMIT"}
         transport = planning_transport(config)

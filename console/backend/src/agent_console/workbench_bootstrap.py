@@ -762,7 +762,15 @@ def build_workbench_composition(
                 )
                 delegation_routes += (
                     install_context_call_admission(admission_registry),
-                    install_history_access(admission, authorizer),
+                    install_history_access(
+                        admission,
+                        authorizer,
+                        catalogue=(
+                            catalogue_dialogue_composition.service
+                            if catalogue_dialogue_composition is not None
+                            else None
+                        ),
+                    ),
                 )
 
         roots_path = os.environ.get("BOUNDED_TASK_AUTHORIZATION_ROOTS")

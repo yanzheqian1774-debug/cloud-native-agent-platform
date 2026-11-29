@@ -1,10 +1,11 @@
+import {sameOwnerWork} from './current-work.fixture';
 import {expect,test} from '@playwright/test';
 import {fixture,conversation,execution} from '../helpers/savedSourceFixture';
 
 for(const readable of [true,false])test('capability preparation and original execution have distinct visible ownership '+readable,async({page})=>{
  const {state}=await fixture(page);
  await page.route('**/conversations/'+conversation,route=>route.fulfill({json:{result:{conversation:{conversation_id:conversation,title:'包含新准备与原结果的会话',version:3,created_at:'2026-11-08'},links:[],messages:[{message_id:'cap-source',sequence:3,kind:'SOURCE',disposition:'SOURCE',content:'业务能力与本次输入已保存',created_at:'2026-11-11T01:00:00Z',facts:readable?{source:{kind:'CAPABILITY',target:{capabilityId:'handover',revisionId:'cap-v1',digest:'a'.repeat(64),objective:'核对新交接资料',inputNotes:'新资料待核对'}},observation:{state:'PREPARED_NOT_EXECUTED',title:'新交接准备',objective:'核对新交接资料',inputNotes:'新资料待核对'}}:{readable:false}}]}}}));
- await page.route('**/conversations/'+conversation+'/journey',route=>route.fulfill({json:{result:{version:5,state:{key:'existing-work',phase:'RUNNING',question:'之前已经执行的销售核对',messages:[],problem:{business_problem_id:'source-problem'},execution,log:[]}}}}));
+ await page.route('**/conversations/'+conversation+'/journey',route=>route.fulfill({json:{result:{currentWork:sameOwnerWork('human:source-return-fixture'),version:5,state:{key:'existing-work',phase:'RUNNING',question:'之前已经执行的销售核对',messages:[],problem:{business_problem_id:'source-problem'},execution,log:[]}}}}));
  await page.goto('/work?conversation='+conversation);
  if(readable){
   const preparation=page.getByRole('region',{name:'当前能力准备',exact:true});await expect(preparation).toContainText('当前准备 · 未启动');await expect(preparation).toContainText('新交接准备');await expect(preparation).not.toContainText('任务已完成');
@@ -21,7 +22,7 @@ for(const mode of ['recorded','pending','other-source','unreadable','conflicting
  const receipt={message_id:'receipt',sequence:5,kind:'OWNER_RECEIPT',disposition:'OWNER_RECEIPT',content:'已返回创建回执',facts:mode==='unreadable'?{readable:false}:{intentId:'intent-one',state:'SUCCEEDED',source:{kind:'PROBLEM',target:{problemId:'new-problem',revisionId:'new-revision',problemDigest:'b'.repeat(64)}}}};
  const messages=[{message_id:'cap-source',sequence:3,kind:'SOURCE',disposition:'SOURCE',content:'业务能力与本次输入已保存',facts:{source,observation:{state:'PREPARED_NOT_EXECUTED',title:'交接检查',objective:'核对新交接资料',inputNotes:'新资料'}}},intent,...(mode==='pending'?[]:[receipt]),...(mode==='conflicting'?[{...intent,message_id:'second-intent',facts:{...intent.facts,intentId:'second-intent'}}]:[])];
  await page.route('**/conversations/'+conversation,route=>route.fulfill({json:{result:{conversation:{conversation_id:conversation,title:'能力工作关联',version:messages.length,created_at:'2026-11-11'},links:[],messages}}}));
- await page.route('**/conversations/'+conversation+'/journey',route=>route.fulfill({json:{result:{version:0,state:null}}}));
+ await page.route('**/conversations/'+conversation+'/journey',route=>route.fulfill({json:{result:{currentWork:sameOwnerWork('human:source-return-fixture'),version:0,state:null}}}));
  await page.goto('/work?conversation='+conversation);
  const region=page.getByRole('region',{name:'当前能力准备',exact:true});
  await expect(region).toContainText(mode==='recorded'?'目标已建立':mode==='other-source'?'未启动':'待核验');

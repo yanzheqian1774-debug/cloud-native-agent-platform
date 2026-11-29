@@ -1,10 +1,11 @@
+import {withCurrentWorkForRoute} from './current-work.fixture';
 import {test,expect,type Page} from '@playwright/test';
 import {catalogueResult,catalogueCandidate} from './conversation-catalogue.fixture';
 async function fixture(page:Page,denied=false,qa=false,metadata:'ok'|'denied'|'mismatch'='ok'){
  const resultWithReceipt=()=>({...catalogueResult(),invocationId:'synthetic-v5',contextId:'original-context',turnId:'original-turn',turnVersion:1});
  const historyResponse=()=>{const {catalogueObservation,...retained}=catalogueResult();void catalogueObservation;return retained};
  const writes:string[]=[],reads:string[]=[],head={conversation_id:'catalogue-chat',title:'核对通知资料',version:2,created_at:'2026-11-28T00:00:00Z'};
- await page.route('**/api/**',async route=>{const r=route.request(),p=new URL(r.url()).pathname;reads.push(r.method()+' '+p);if(r.method()!=='GET')writes.push(p);const result=(v:unknown)=>route.fulfill({json:{result:v}});
+ await page.route('**/api/**',async route=>{const r=route.request(),p=new URL(r.url()).pathname;reads.push(r.method()+' '+p);if(r.method()!=='GET')writes.push(p);const result=(v:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),v,'human:ordinary')}});
   if(p.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:ordinary',tenantId:'tenant',securityDomain:'domain'},csrfToken:'synthetic-csrf',session:{}}});
   if(p.endsWith('/development-administrator'))return result({enabled:false});
   if(p.endsWith('/conversations/capabilities'))return result({enabled:true,historyMessagePaging:true,historyReadPreparation:true});

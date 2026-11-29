@@ -1,3 +1,4 @@
+import {withCurrentWorkForRoute} from '../resource-management/current-work.fixture';
 import {test,expect,type Page} from '@playwright/test';
 import {createHash} from 'node:crypto';
 import {fixture as sessionFixture,principal} from '../helpers/resourceMaintenanceFixture';
@@ -39,7 +40,7 @@ test('lost current read clears prior confirmation rather than claiming source is
 test('retained owner handoff pauses original PLAN on refresh with zero model or execution writes',async({page},info)=>{
  let posts=0;page.on('pageerror',error=>console.log('SOURCE_PAGE_ERROR',error.message));
  const state={key:'fixed-goal',question:draft.instruction,phase:'PLAN',messages:[{id:'user:m1',text:draft.instruction}],log:['目标和完成标准已准备，等待固定工作确认。'],problem:{business_problem_id:'p',revision_id:'r',digest:'d'.repeat(64)},criterion:'criterion:1'};
- await page.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname;if(route.request().method()==='POST'){posts++;return route.fulfill({status:409,json:{reasonCode:'UNEXPECTED_WRITE'}})}const result=(value:unknown)=>route.fulfill({json:{result:value}});
+ await page.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname;if(route.request().method()==='POST'){posts++;return route.fulfill({status:409,json:{reasonCode:'UNEXPECTED_WRITE'}})}const result=(value:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),value,principal.principalId)}});
   if(path.endsWith('/session'))return route.fulfill({json:{schemaVersion:'workbench-session.v1',principal,csrfToken:'csrf',session:{expiresAt:'2099-01-01T00:00:00Z',idleExpiresAt:'2099-01-01T00:00:00Z'}}});
   if(path.endsWith('/development-administrator'))return result({enabled:false});
   if(path.endsWith('/conversations/capabilities'))return result({enabled:true});

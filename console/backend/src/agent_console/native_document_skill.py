@@ -223,6 +223,7 @@ class NativeDefinitionQuerySkillExecutor(NativeRuleDocumentSkillExecutor):
 
 
 def document_executor_revision(operations):
+    from .native_semantic_document_skill import NativeSemanticDocumentSkillExecutor
     from .native_typed_document_skill import NativeTypedQuestionDocumentSkillExecutor
 
     revisions = {
@@ -237,6 +238,7 @@ def document_executor_revision(operations):
         NativeDefinitionQuerySkillExecutor,
         NativeDurableDocumentSkillExecutor,
         NativeTypedQuestionDocumentSkillExecutor,
+        NativeSemanticDocumentSkillExecutor,
     ):
         ref = executor.revision
         if revisions == {

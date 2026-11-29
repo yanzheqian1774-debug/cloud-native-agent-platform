@@ -54,7 +54,7 @@ def source_grant(c, context, source, *, policy=None, conversation=None):
     )
 
 
-def retained_policy(service, c, source, *, general):
+def retained_policy(service, c, source, *, general, catalogue=None):
     """Choose only an explicitly configured policy matching the saved context."""
     if source.get("kind") != "DRAFT":
         return None
@@ -68,6 +68,7 @@ def retained_policy(service, c, source, *, general):
         service,
         getattr(service, "conversation_relation", None),
         *getattr(service, "retained_conversation_relations", ()),
+        getattr(getattr(catalogue, "authorization", None), "context_admission", None),
     ):
         if (
             candidate is not None
@@ -78,7 +79,9 @@ def retained_policy(service, c, source, *, general):
     raise AuthorityError("CONVERSATION_HISTORY_SOURCE_MISMATCH")
 
 
-def prepare(service, records, context, conversation, c):
+def prepare(
+    service, records, context, conversation, c, *, catalogue=None, test_read_policy=None
+):
     policy = service.experience
     if policy is None or policy.document.historyReadEnabled is not True:
         return {"available": False, "items": []}
@@ -100,12 +103,15 @@ def prepare(service, records, context, conversation, c):
         (context.scope.tenant_id, context.scope.security_domain, conversation),
     ).fetchall()
     targets = {}
+    catalogue_sources = []
     for fact in facts:
         for key in ("source", "authorizationSource"):
             source = fact["facts"].get(key)
             if not source:
                 continue
-            selected = retained_policy(service, c, source, general=general)
+            selected = retained_policy(
+                service, c, source, general=general, catalogue=catalogue
+            )
             selected_policy = selected.experience if selected else None
             if selected:
                 selected_policy._require(selected, c, context)
@@ -114,11 +120,36 @@ def prepare(service, records, context, conversation, c):
             )
             if grant:
                 targets[grant] = selected_policy or policy
+                if (
+                    selected
+                    is getattr(
+                        getattr(catalogue, "authorization", None),
+                        "context_admission",
+                        None,
+                    )
+                    and catalogue is not None
+                ):
+                    catalogue_sources.append(source)
     from .conversation_work_history import targets as work_targets
 
     work_reads = work_targets(service, records, c, context, conversation)
     targets.update({grant: policy for grant in work_reads})
     grants = service.delegation.grants
+    from .catalogue_history_access import recover_inputs
+
+    input_results = (
+        recover_inputs(
+            c,
+            context,
+            conversation,
+            catalogue,
+            catalogue_sources,
+            test_read_policy,
+            grants,
+        )
+        if catalogue_sources
+        else []
+    )
     bound = grants_on_connection(grants, c)
     results = []
     for grant in sorted(targets, key=lambda g: g.exact_resource):
@@ -240,10 +271,10 @@ def prepare(service, records, context, conversation, c):
             recovery_epoch=grants.recovery_epoch,
         )
         results.append({"state": "APPROVED", "expiresAt": expiry.isoformat()})
-    return {"available": True, "items": results}
+    return {"available": True, "items": [*results, *input_results]}
 
 
-def install_history_access(service, authorizer):
+def install_history_access(service, authorizer, *, catalogue=None):
     from fastapi import Request
     from pydantic import BaseModel, ConfigDict, Field
 
@@ -295,7 +326,15 @@ def install_history_access(service, authorizer):
             ):
                 return {
                     "result": prepare(
-                        service, actions.records, context, conversation, c
+                        service,
+                        actions.records,
+                        context,
+                        conversation,
+                        c,
+                        catalogue=catalogue,
+                        test_read_policy=getattr(
+                            app.state, "test_resource_read_policy", None
+                        ),
                     )
                 }
 

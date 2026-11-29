@@ -443,6 +443,16 @@ class DialogueContextReader:
 
 
 def validate_proof(proof, ctx):
+    return validate_record_proof(
+        proof,
+        actor=ctx.principal_id,
+        tenant=ctx.scope.tenant_id,
+        domain=ctx.scope.security_domain,
+    )
+
+
+def validate_record_proof(proof, *, actor, tenant, domain):
+    """Pure immutable evidence check; never establishes reader/command authority."""
     keys = {
         "version",
         "actor",
@@ -469,9 +479,9 @@ def validate_proof(proof, ctx):
         "DIALOGUE_PROVENANCE_INVALID",
     )
     require(
-        proof["actor"] == ctx.principal_id
-        and proof["tenant"] == ctx.scope.tenant_id
-        and proof["domain"] == ctx.scope.security_domain,
+        proof["actor"] == actor
+        and proof["tenant"] == tenant
+        and proof["domain"] == domain,
         "DIALOGUE_SCOPE_CHANGED",
     )
     require(

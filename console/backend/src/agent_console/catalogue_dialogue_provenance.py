@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 from .catalogue_dialogue_context import KEY as DIALOGUE_KEY
 from .catalogue_dialogue_context import human, validate_proof
 from .catalogue_dialogue_protocol import KIND, project, validate_frame
-from .conversation_catalogue_input import dependency_digest, identity, require
+from .conversation_catalogue_input import dependency_digest, require
 from .private_conversation import digest
 
 VERSION = "catalogue-invocation-provenance.v2-dialogue"
@@ -38,6 +38,20 @@ def provenance(binding):
 
 
 def validate(value, ctx, invocation):
+    # Existing generation/selection path remains bound to the actual caller.
+    require(
+        invocation.initiating_principal_id == ctx.principal_id
+        and invocation.scope.namespace == ctx.scope.tenant_id
+        and invocation.scope.security_domain == ctx.scope.security_domain,
+        "DIALOGUE_SCOPE_CHANGED",
+    )
+    return validate_record(value, invocation)
+
+
+def validate_record(value, invocation):
+    """Validate originator from the persisted invocation, not a viewer identity."""
+    from .catalogue_dialogue_context import validate_record_proof
+
     require(
         isinstance(value, dict)
         and set(value)
@@ -58,13 +72,22 @@ def validate(value, ctx, invocation):
         and value["inputVersion"] == KIND,
         "DIALOGUE_PROVENANCE_INVALID",
     )
-    proof = validate_proof(value["dialogue"], ctx)
+    proof = validate_record_proof(
+        value["dialogue"],
+        actor=invocation.initiating_principal_id,
+        tenant=invocation.scope.namespace,
+        domain=invocation.scope.security_domain,
+    )
     require(
         value["binding"]
-        == identity(
-            ctx, proof["conversationId"], proof["messageId"], proof["journalVersion"]
-        )
-        and invocation.initiating_principal_id == ctx.principal_id
+        == {
+            "actor": invocation.initiating_principal_id,
+            "tenant": invocation.scope.namespace,
+            "domain": invocation.scope.security_domain,
+            "conversation": proof["conversationId"],
+            "message": proof["messageId"],
+            "journalVersion": proof["journalVersion"],
+        }
         and (invocation.conversation_context or {}).get(DIALOGUE_KEY) == proof
         and value["dependenciesDigest"] == dependency_digest(value["candidates"])
         and len(value["candidates"]) <= 8

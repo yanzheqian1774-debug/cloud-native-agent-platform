@@ -14,6 +14,7 @@ from .native_document_skill import (
     NativeUserScopeDocumentSkillExecutor,
 )
 from .native_loop_skill import NativeLoopSkillExecutor, NativeValidatedLoopSkillExecutor
+from .native_semantic_document_skill import NativeSemanticDocumentSkillExecutor
 from .native_typed_document_skill import NativeTypedQuestionDocumentSkillExecutor
 from .prepared_native_composition import POLICY
 from .resource_automation_policy import AdministratorWorkScope, source_digest
@@ -34,6 +35,7 @@ EXECUTORS = SkillExecutorRegistry(
         NativeDefinitionQuerySkillExecutor(),
         NativeDurableDocumentSkillExecutor(),
         NativeTypedQuestionDocumentSkillExecutor(),
+        NativeSemanticDocumentSkillExecutor(),
         TabularDiagnosticSkillExecutor(),
         NativeLoopSkillExecutor(),
         NativeValidatedLoopSkillExecutor(),
@@ -68,6 +70,7 @@ def executor_registry(*, sales_v2_candidate=False):
             NativeDefinitionQuerySkillExecutor(),
             NativeDurableDocumentSkillExecutor(),
             NativeTypedQuestionDocumentSkillExecutor(),
+            NativeSemanticDocumentSkillExecutor(),
             TabularDiagnosticSkillExecutor(),
             NativeLoopSkillExecutor(),
             NativeValidatedLoopSkillExecutor(),

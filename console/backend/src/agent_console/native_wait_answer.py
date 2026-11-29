@@ -8,7 +8,7 @@ from pathlib import Path
 from agent_runtime.native_loop import digest
 
 from .authority_contracts import AuthorityError
-from .native_wait_configuration import DurableWaitConfiguration
+from .native_wait_configuration import DurableWaitConfiguration, selected_wait
 from .native_wait_owner import NativeWaitOwner
 from .native_wait_store import NativeWaitStore
 from .native_wait_types import WaitIdentity
@@ -23,10 +23,13 @@ def accept_if_waiting(call, app, preparation, value):
     ).fetchone()["t"]:
         return None
     row = c.execute(
-        "SELECT h.checkpoint_digest,cp.record "
+        "SELECT h.checkpoint_digest,cp.record,"
+        "i.executor_id,i.executor_revision,i.executor_configuration_digest "
         "FROM skill_invocation.native_wait_heads h "
         "JOIN skill_invocation.native_wait_checkpoints cp "
         "USING(namespace,security_domain,skill_invocation_id,checkpoint_digest) "
+        "JOIN skill_invocation.invocations i "
+        "USING(namespace,security_domain,skill_invocation_id) "
         "WHERE h.namespace=%s AND h.security_domain=%s AND h.skill_invocation_id=%s",
         (
             preparation.namespace,
@@ -70,6 +73,19 @@ def accept_if_waiting(call, app, preparation, value):
     )
     identity = WaitIdentity.model_validate(row["record"]["identity"])
     cp = NativeWaitStore(c, identity).checkpoint(row["checkpoint_digest"])
+    executor = (cp.executor_id, cp.executor_revision, cp.executor_configuration_digest)
+    if executor != (
+        row["executor_id"],
+        row["executor_revision"],
+        row["executor_configuration_digest"],
+    ):
+        raise AuthorityError("NATIVE_WAIT_ANSWER_BINDING_CHANGED")
+    from .model_governance import ModelGovernanceError
+
+    try:
+        config = selected_wait(config, executor)
+    except (ValueError, ModelGovernanceError):
+        raise AuthorityError("NATIVE_WAIT_ANSWER_BINDING_CHANGED") from None
 
     def authorize(connection, checkpoint, operation):
         if operation != "ANSWER" or checkpoint != cp:
@@ -100,6 +116,9 @@ def accept_if_waiting(call, app, preparation, value):
         binding = prepared_binding(
             reader, connection, call.context, command, preparation
         )
+        from .native_wait_command_access import require_selected_wait_receipt
+
+        require_selected_wait_receipt(connection, config, cp)
         if (
             binding.scope.source != preparation.source_snapshot
             or cp.identity.principal_id != call.context.principal_id

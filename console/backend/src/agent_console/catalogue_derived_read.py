@@ -114,6 +114,11 @@ def execute_exact_history_read(port, context, conversation, inputs, handler):
 
 
 def require_derived_read(port, context, invocation):
+    if invocation.initiating_principal_id != context.principal_id:
+        from .catalogue_administrator_read import read_original
+
+        read_original(port, context, invocation)
+        return
     proof = (invocation.conversation_context or {}).get(KEY) or {}
     if proof.get("version") == "catalogue-invocation-provenance.v2-dialogue":
         from .catalogue_dialogue_history import require_prior_reads
@@ -193,6 +198,10 @@ def public_frame(frame):
 
 
 def catalogue_observation(port, context, invocation):
+    if invocation.initiating_principal_id != context.principal_id:
+        from .catalogue_administrator_read import read_original
+
+        return read_original(port, context, invocation)
     from .catalogue_invocation_provenance import restore
 
     proof = (invocation.conversation_context or {}).get(KEY) or {}

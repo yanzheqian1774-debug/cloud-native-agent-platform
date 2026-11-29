@@ -1,9 +1,10 @@
+import {withCurrentWorkForRoute} from './current-work.fixture';
 import {durableQuestionState} from '../../src/problems/nativeDurableWait';
 import {test,expect,type Page} from '@playwright/test';
 const prompt='帮我分析一下最近的销售情况，看看哪里出了问题';
 async function fixture(page:Page){
  const state={title:prompt,journal:{version:0,state:null as Record<string,unknown>|null},messages:[] as Record<string,unknown>[],modelCalls:0};
- await page.route('**/api/**',async route=>{const p=new URL(route.request().url()).pathname,method=route.request().method(),body=method==='POST'?route.request().postDataJSON():null;const result=(r:unknown)=>route.fulfill({json:{result:r}});
+ await page.route('**/api/**',async route=>{const p=new URL(route.request().url()).pathname,method=route.request().method(),body=method==='POST'?route.request().postDataJSON():null;const result=(r:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),r,'human:development-admin')}});
  if(p.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:development-admin',tenantId:'tenant',securityDomain:'domain'},csrfToken:'csrf',session:{}}});
  if(p.endsWith('/development-administrator'))return result({enabled:true});
  if(p.endsWith('/draft-assistance/capabilities'))return result({conversationUnderstanding:true,conversationRelationRouting:true});

@@ -26,7 +26,16 @@ def test_journal_persists_and_claims_once_without_domain_effects(service):
     client = TestClient(app)
     identity = new(service)
     path = "/api/workbench/v1/conversations/" + identity + "/journey"
-    assert client.get(path).json()["result"] == {"version": 0, "state": None}
+    assert client.get(path).json()["result"] == {
+        "version": 0,
+        "state": None,
+        "currentWork": {
+            "version": "conversation-current-work.v1",
+            "canContinue": True,
+            "originator": {"principalId": actor.principal_id},
+            "reason": "NO_CURRENT_WORK",
+        },
+    }
     body = {"expectedVersion": 0, "state": {"phase": "UNDERSTAND", "pending": "one"}}
     assert client.post(path, json=body).status_code == 403
     with ThreadPoolExecutor(2) as pool:

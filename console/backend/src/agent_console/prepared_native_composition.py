@@ -143,20 +143,34 @@ def compose(
         wait_config = DurableWaitConfiguration.load(
             durable_wait_path, digest(json.loads(Path(native_loop_path).read_text()))
         )
-        wait_executor = NativeDurableDocumentSkillExecutor
-        if getattr(wait_config, "typedQuestions", False):
-            from .native_typed_document_skill import (
-                NativeTypedQuestionDocumentSkillExecutor,
-            )
+        from .native_wait_configuration import LoadedWaitSet
 
-            wait_executor = NativeTypedQuestionDocumentSkillExecutor
-        executors += (
-            wait_executor(
-                lambda identity, output, timeout: native_runtime[0].run(
-                    identity, output, timeout
-                )
-            ),
+        wait_configs = (
+            wait_config.configurations()
+            if isinstance(wait_config, LoadedWaitSet)
+            else (wait_config,)
         )
+        for configured_wait in wait_configs:
+            wait_executor = NativeDurableDocumentSkillExecutor
+            if getattr(configured_wait, "typedQuestions", False):
+                from .native_typed_document_skill import (
+                    NativeTypedQuestionDocumentSkillExecutor,
+                )
+
+                wait_executor = NativeTypedQuestionDocumentSkillExecutor
+            if getattr(configured_wait, "semanticAdvice", None) is not None:
+                from .native_semantic_document_skill import (
+                    NativeSemanticDocumentSkillExecutor,
+                )
+
+                wait_executor = NativeSemanticDocumentSkillExecutor
+            executors += (
+                wait_executor(
+                    lambda identity, output, timeout: native_runtime[0].run(
+                        identity, output, timeout
+                    )
+                ),
+            )
     composition = compose_governed_skill_invocation(
         database_url,
         migrations,

@@ -1,3 +1,4 @@
+import {withCurrentWorkForRoute,sameOwnerWork} from './current-work.fixture';
 import ts from 'typescript';
 import {readFileSync} from 'node:fs';
 import {test,expect,type Page} from '@playwright/test';
@@ -11,7 +12,7 @@ async function fixture(page:Page,count=3){
  const message=(id:string,n:number)=>({message_id:id+'-'+n,sequence:n,author_id:'human:ordinary',content:`${id}消息${n}：保留原文与已提交记录。\n`+'用于阅读位置验证的合成内容。'.repeat(8),disposition:'RECORDED',created_at:'2026-11-01T00:00:00Z'});
  await page.route('**/api/**',async route=>{
   const request=route.request(),url=new URL(request.url()),path=url.pathname,method=request.method();if(!path.startsWith('/api/'))return route.continue();state.requests.push(method+' '+path+url.search);if(method!=='GET')state.writes.push(path);
-  const result=(value:unknown)=>route.fulfill({json:{result:value}}).catch(()=>{});
+  const result=(value:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),value,'human:ordinary')}}).catch(()=>{});
   if(path.endsWith('/session')){
    if(method==='DELETE'){state.loggedOut=true;return route.fulfill({status:204}).catch(()=>{})}
    state.sessionRequests++;state.activeSessions++;state.maxSessions=Math.max(state.maxSessions,state.activeSessions);if(state.delaySession)await state.session.promise;state.activeSessions--;
@@ -110,8 +111,8 @@ async function executionFixture(page:Page,mode:'TERMINAL'|'AUTOMATIC'|'WAITING'|
  const state={statusReads:0,progressReads:0,accept:[] as string[],evaluated:mode==='TERMINAL',executionState:mode==='WAITING'?'RUNNING':mode==='UNKNOWN'||mode==='RECOVERY_REQUIRED'?mode:'SUCCEEDED',delayStatus:false,status:gate()};
  const digest='a'.repeat(64),ref={resource_id:'source',revision_id:'1',digest:'f'.repeat(64)};
  const journal={key:'saved-run',phase:'RUNNING',execution:digest,problem:{business_problem_id:'p'},source:{source:ref,name:'原精确交接资料',sourceSchema:'document-handover-source.v1',synthetic:true},question:'原交接检查指令',userMessageId:'alpha-1',messages:[{id:'user:alpha-1',text:'原交接检查指令'}],log:[]};
- await page.route('**/conversations/alpha/journey',route=>route.fulfill({json:{result:{version:2,state:journal}}}));
- if(goal)await page.route('**/conversations/alpha/goals**',route=>{const path=new URL(route.request().url()).pathname;base.requests.push(route.request().method()+' '+path);if(route.request().method()!=='GET')base.writes.push(path);return route.fulfill({json:{result:path.endsWith('/journey')?{version:2,state:journal,goalId:'original-goal',goalDigest:'c'.repeat(64),rootMessageId:'alpha-1',goalMode:'INDEPENDENT_GOAL'}:{items:[{goalId:'original-goal',goalDigest:'c'.repeat(64),rootMessageId:'alpha-1',title:'原交接检查',createdAt:'2026-11-01T00:00:00Z'}],hasMore:false,nextCursor:null}}})});
+ await page.route('**/conversations/alpha/journey',route=>route.fulfill({json:{result:{currentWork:sameOwnerWork('human:ordinary'),version:2,state:journal}}}));
+ if(goal)await page.route('**/conversations/alpha/goals**',route=>{const path=new URL(route.request().url()).pathname;base.requests.push(route.request().method()+' '+path);if(route.request().method()!=='GET')base.writes.push(path);return route.fulfill({json:{result:path.endsWith('/journey')?{currentWork:sameOwnerWork('human:ordinary'),version:2,state:journal,goalId:'original-goal',goalDigest:'c'.repeat(64),rootMessageId:'alpha-1',goalMode:'INDEPENDENT_GOAL'}:{items:[{goalId:'original-goal',goalDigest:'c'.repeat(64),rootMessageId:'alpha-1',title:'原交接检查',createdAt:'2026-11-01T00:00:00Z'}],hasMore:false,nextCursor:null}}})});
  await page.route('**/prepared-executions/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;if(request.method()!=='GET'){base.writes.push(path);return route.fulfill({status:405,json:{reasonCode:'NO_COMMANDS_IN_READ_TEST'}})}
   if(path.endsWith('/native-progress')){
@@ -194,8 +195,8 @@ async function understandingFixture(page:Page,mode:'VALID'|'OTHER_GOAL'|'AMBIGUO
  const journal={version:7,state:{key:'original-work',phase:'CLARIFY',understandingProtocol:3,userMessageId:'alpha-1',question:'原检查指令',messages:[{id:'user:alpha-1',text:'原检查指令'}],draft:initial,sources:[],log:[]}};
  const target={kind:'UNDERSTANDING',invocationId:initial.invocationId,contextId:initial.contextId,turnId:initial.turnId,turnVersion:1,aggregateVersion:5,journalVersion:7,journeyKey:'original-work'};
  const pairs=[1,2].map(n=>({message:{message_id:'saved-'+n,sequence:n+2,kind:'SOURCE',content:'已保存原回答'+n,facts:{assistantResponse:true,invokedBy:'human:ordinary',requestKey:'saved-request-'+n,userMessageId:'reply-'+n,state:'SUCCEEDED',response:{conversationRoute:{relation:'CURRENT_QUESTION'}},source:{kind:'DRAFT',invocationId:mode==='WRONG_SOURCE'?'wrong-result':'saved-result-'+n}}},userMessage:{message_id:'reply-'+n,sequence:n+1,author_id:'human:ordinary',content:'生产环境'+n,request_key:'saved-user-'+n}}));
- await page.route('**/conversations/alpha/journey',route=>{state.requests.push(route.request().method()+' '+new URL(route.request().url()).pathname);if(route.request().method()!=='GET')state.writes.push(new URL(route.request().url()).pathname);return route.fulfill({json:{result:journal}})});
- await page.route('**/draft-assistance/invocations/original-understanding',route=>route.fulfill({json:{result:initial}}));
+ await page.route('**/conversations/alpha/journey',route=>{state.requests.push(route.request().method()+' '+new URL(route.request().url()).pathname);if(route.request().method()!=='GET')state.writes.push(new URL(route.request().url()).pathname);return route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),journal,'human:ordinary')}})});
+ await page.route('**/draft-assistance/invocations/original-understanding',route=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),initial,'human:ordinary')}}));
  await page.route('**/conversations/alpha/understanding-successes?**',route=>{
   const url=new URL(route.request().url());state.requests.push('GET '+url.pathname+url.search);const second=url.searchParams.has('before'),items=mode==='AMBIGUOUS'||mode==='OTHER_GOAL'?[pairs[second?1:0]]:[pairs[0]];
   return route.fulfill({json:{result:{conversation:{conversation_id:'alpha',title:'原检查',version:120,created_at:'2026-11-01'},items:mode==='UNAVAILABLE'?items.map(pair=>({...pair,message:{...pair.message,facts:{readable:false,readState:'ACCESS_RESTRICTED'}}})):items,page:{hasMore:!second&&(mode==='AMBIGUOUS'||mode==='OTHER_GOAL'),nextCursor:!second&&(mode==='AMBIGUOUS'||mode==='OTHER_GOAL')?'success-page-2':null,resumeCursor:'success-page'},unavailable:mode==='UNAVAILABLE'}}});

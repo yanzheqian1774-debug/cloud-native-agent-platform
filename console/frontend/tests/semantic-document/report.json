@@ -1,0 +1,288 @@
+{
+  "sourceSnapshot": {
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "resource_id": "knowledge:semantic-fixture",
+    "revision_id": "fixture-r1"
+  },
+  "sourceDigest": "e45d018cb197d20b147dff28ea1f638741bfbc66507745f37b71c5ecff2d9d6d",
+  "scope": "园区临时停水通知核对",
+  "documentId": "water-notice-pair-originals",
+  "policyId": "water-notice-review-policy",
+  "ruleBinding": {
+    "schema_version": "document-semantics-binding.v1",
+    "ontology": {
+      "resource_id": "knowledge:semantic-fixture",
+      "revision_id": "fixture-r1",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "mapping_code": "interview",
+    "source": {
+      "resource_id": "knowledge:semantic-fixture",
+      "revision_id": "fixture-r1",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "scope": "园区临时停水通知核对"
+  },
+  "ruleResult": {
+    "schemaVersion": "document-rule-result.v1",
+    "scope": "园区临时停水通知核对",
+    "rulesDigest": "aa3dd1cfb51cbc4130a3a83889d30d63bd33de304577915178abb7341c269d27",
+    "sourceDigest": "5b001e0ed5169108fbf8ceb122792d874bec0f55f6a0268888b686c674a04318",
+    "documentId": "water-notice-pair-originals",
+    "documentDigest": "abdf8ee35a20fe6b05c794e1b0fa4026e4f3febfbb9d8a6e89a5a5ae16b171b8",
+    "documentTitle": "两份园区临时停水通知原文（全合成）",
+    "findings": [
+      {
+        "ruleCode": "shutdown_window",
+        "ruleName": "两份通知停水时段一致性",
+        "kind": "SINGLE_VALUE_FIELD",
+        "section": "通知原文",
+        "field": "停水时段",
+        "status": "CONFLICT",
+        "evidence": [
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 3,
+            "text": "## 通知原文"
+          },
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 8,
+            "text": "停水时段：2026年11月30日09:00—13:00"
+          },
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 19,
+            "text": "停水时段：2026年11月30日10:00—15:00"
+          }
+        ],
+        "observedValues": [
+          "2026年11月30日09:00—13:00",
+          "2026年11月30日10:00—15:00"
+        ],
+        "absenceCheckedAgainst": null
+      },
+      {
+        "ruleCode": "affected_buildings",
+        "ruleName": "影响楼栋声明一致性",
+        "kind": "SINGLE_VALUE_FIELD",
+        "section": "通知原文",
+        "field": "影响楼栋",
+        "status": "CONFLICT",
+        "evidence": [
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 3,
+            "text": "## 通知原文"
+          },
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 9,
+            "text": "影响楼栋：A座、B座"
+          },
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 20,
+            "text": "影响楼栋：A座"
+          }
+        ],
+        "observedValues": [
+          "A座、B座",
+          "A座"
+        ],
+        "absenceCheckedAgainst": null
+      },
+      {
+        "ruleCode": "contact",
+        "ruleName": "联系对象是否明确",
+        "kind": "SINGLE_VALUE_FIELD",
+        "section": "通知原文",
+        "field": "咨询联系人",
+        "status": "UNKNOWN",
+        "evidence": [
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 3,
+            "text": "## 通知原文"
+          },
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 10,
+            "text": "咨询联系人：物业值班岗，具体联系人待确认"
+          },
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 21,
+            "text": "咨询联系人：见通知群，具体联系人未明确"
+          }
+        ],
+        "observedValues": [
+          "物业值班岗，具体联系人待确认",
+          "见通知群，具体联系人未明确"
+        ],
+        "absenceCheckedAgainst": null
+      },
+      {
+        "ruleCode": "restoration",
+        "ruleName": "恢复安排是否明确",
+        "kind": "SINGLE_VALUE_FIELD",
+        "section": "通知原文",
+        "field": "恢复安排",
+        "status": "UNKNOWN",
+        "evidence": [
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 3,
+            "text": "## 通知原文"
+          },
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 11,
+            "text": "恢复安排：另行通知，通知时间未明确"
+          },
+          {
+            "documentId": "water-notice-pair-originals",
+            "line": 22,
+            "text": "恢复安排：待补充"
+          }
+        ],
+        "observedValues": [
+          "另行通知，通知时间未明确",
+          "待补充"
+        ],
+        "absenceCheckedAgainst": null
+      },
+      {
+        "ruleCode": "effective_version",
+        "ruleName": "是否提供有效通知版本确认记录",
+        "kind": "REQUIRED_SECTION",
+        "section": "版本生效确认",
+        "field": null,
+        "status": "MISSING",
+        "evidence": [],
+        "observedValues": [],
+        "absenceCheckedAgainst": "abdf8ee35a20fe6b05c794e1b0fa4026e4f3febfbb9d8a6e89a5a5ae16b171b8"
+      }
+    ],
+    "businessConclusion": "UNDETERMINED",
+    "limitations": [
+      "SYNTHETIC_ONLY",
+      "EXPLICIT_SECTION_AND_LINE_LABELS_ONLY",
+      "SATISFIED_IS_RULE_MATCH_NOT_BUSINESS_CORRECTNESS"
+    ]
+  },
+  "missingSections": [
+    "版本生效确认"
+  ],
+  "incompleteSections": [
+    "通知原文",
+    "通知原文",
+    "通知原文",
+    "通知原文"
+  ],
+  "semanticReview": {
+    "schemaVersion": "document-semantic-advice.v1",
+    "origin": "MODEL_INFERENCE_ADVISORY",
+    "goalDigest": "34dca9a5c17e77672fcad7f5e3d3261792b6603f53b2d32ae0560662ec075e99",
+    "internalCriteriaDigest": "c0effaade8495d43a95dc8d9a22eeac545272d22a82568c84406f4584ec3eebb",
+    "formalCriteriaChanged": false,
+    "technicalReportStatus": "GENERATED",
+    "semanticAssessmentStatus": "ASSESSED_SELECTED_DOCUMENTS_ONLY",
+    "coverage": {
+      "kind": "SELECTED_DOCUMENTS_ONLY",
+      "documents": [
+        {
+          "documentId": "water-notice-pair-originals",
+          "documentDigest": "c11c5b0af3bb5a7b5fc52f934ae57c7d717d71efdded82347ab65ae852652e2e",
+          "lineCount": 23
+        },
+        {
+          "documentId": "water-notice-review-policy",
+          "documentDigest": "a32c9a9d0ab0d31c8018f3eb0fe90cf913e5b4ca6e20627aba1a705b4d773204",
+          "lineCount": 7
+        }
+      ],
+      "wholeCorpusAssessed": false
+    },
+    "sourceSnapshot": {
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resource_id": "knowledge:semantic-fixture",
+      "revision_id": "fixture-r1"
+    },
+    "sourceDigest": "e45d018cb197d20b147dff28ea1f638741bfbc66507745f37b71c5ecff2d9d6d",
+    "scope": "园区临时停水通知核对",
+    "state": "ISSUES_SUGGESTED",
+    "findings": [
+      {
+        "kind": "POSSIBLE_AMBIGUITY",
+        "statement": "公告栏指向通知群，但没有说明如何进入通知群；仅看公告栏的读者可能找不到咨询入口，建议确认。",
+        "coverageDocumentIds": [
+          "water-notice-pair-originals"
+        ],
+        "citations": [
+          {
+            "documentId": "water-notice-pair-originals",
+            "documentDigest": "c11c5b0af3bb5a7b5fc52f934ae57c7d717d71efdded82347ab65ae852652e2e",
+            "startLine": 21,
+            "endLine": 21,
+            "quote": "咨询联系人：见通知群，具体联系人未明确"
+          },
+          {
+            "documentId": "water-notice-pair-originals",
+            "documentDigest": "c11c5b0af3bb5a7b5fc52f934ae57c7d717d71efdded82347ab65ae852652e2e",
+            "startLine": 17,
+            "endLine": 17,
+            "quote": "发布渠道：合成园区公告栏"
+          }
+        ],
+        "origin": "MODEL_INFERENCE_ADVISORY",
+        "semanticTruthVerified": false
+      }
+    ],
+    "criterionSuggestions": [
+      {
+        "criterion": "仅从公告栏接收通知的人，能否找到可用的咨询渠道？",
+        "rationale": "从实际接收渠道核对下一步能否办理；这是建议标准，尚未采用。",
+        "citations": [
+          {
+            "documentId": "water-notice-pair-originals",
+            "documentDigest": "c11c5b0af3bb5a7b5fc52f934ae57c7d717d71efdded82347ab65ae852652e2e",
+            "startLine": 21,
+            "endLine": 21,
+            "quote": "咨询联系人：见通知群，具体联系人未明确"
+          },
+          {
+            "documentId": "water-notice-pair-originals",
+            "documentDigest": "c11c5b0af3bb5a7b5fc52f934ae57c7d717d71efdded82347ab65ae852652e2e",
+            "startLine": 17,
+            "endLine": 17,
+            "quote": "发布渠道：合成园区公告栏"
+          }
+        ],
+        "state": "SUGGESTED_NOT_ADOPTED"
+      }
+    ],
+    "limitations": [
+      "仅核实所引原文一致；上述建议不是正式规则，不代表语义无遗漏或业务批准。"
+    ],
+    "citationVerification": "EXACT_TEXT_ONLY",
+    "semanticTruthVerified": false,
+    "businessAcceptance": false
+  },
+  "businessConclusion": "UNDETERMINED",
+  "reportDigest": "fed1237ea9fd034fa99e2863b2d6c032a9f20e95ab9b6319e9682af7082c67b7",
+  "completionAnswer": {
+    "reportDigest": "fed1237ea9fd034fa99e2863b2d6c032a9f20e95ab9b6319e9682af7082c67b7",
+    "scope": "园区临时停水通知核对",
+    "missingSections": [
+      "版本生效确认"
+    ],
+    "incompleteSections": [
+      "通知原文",
+      "通知原文",
+      "通知原文",
+      "通知原文"
+    ],
+    "semanticReviewDigest": "41eddcc15dc719d1a008c4107cb32b972fcb1feed6c2afad6d91a29079206788"
+  }
+}
