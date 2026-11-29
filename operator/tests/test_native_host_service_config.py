@@ -690,3 +690,59 @@ def test_typed_loader_pins_explicit_model_ca_and_rejects_missing_ca(
     ca.unlink()
     with pytest.raises(ValueError, match="TLS_CA_INVALID"):
         PolicySetConfiguration(path)
+
+
+def test_preparation_roundtrip_pins_human_catalogue_context(
+    configured, monkeypatch, tmp_path
+):
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from agent_console.owned_business_policy import OwnedBusinessPolicy
+    from agent_operator.native_host_service_prepare import prepare
+
+    _, value = configured
+    monkeypatch.setattr(
+        OwnedBusinessPolicy,
+        "load",
+        lambda _: SimpleNamespace(
+            enabled=True,
+            expiresAt=datetime.now(UTC) + timedelta(hours=1),
+            tenantId="ns",
+            securityDomain="d",
+            subjectId="human:a",
+            digest="a" * 64,
+        ),
+    )
+    policy = tmp_path / "human-catalogue-context.json"
+    write(policy, {"controlled": "human-context-pin"})
+    name = "OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY"
+    monkeypatch.setenv(name, str(policy))
+    output = tmp_path / "prepared" / "human.json"
+    prepare(value["manifestPath"], tmp_path / "new-state", output, enabled=True)
+    config = Configuration(output)
+    assert (
+        config.value["policyFiles"][name]
+        == hashlib.sha256(policy.read_bytes()).hexdigest()
+    )
+    config.verify()
+    policy.write_text("changed")
+    with pytest.raises(ValueError, match="PINNED_SOURCE_CHANGED"):
+        config.verify()
+
+
+def test_preparation_rejects_catalogue_context_for_bound_service(
+    configured, monkeypatch, tmp_path
+):
+    from agent_operator.native_host_service_prepare import prepare
+
+    _, value = configured
+    policy = tmp_path / "catalogue-context.json"
+    write(policy, {"controlled": "not-a-service-policy"})
+    monkeypatch.setenv("OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY", str(policy))
+    monkeypatch.delenv("OWNED_BUSINESS_ADMISSION_POLICY")
+    monkeypatch.setenv("NATIVE_BOUND_SERVICE_EXECUTION_POLICY", str(policy))
+    output = tmp_path / "must-not-write.json"
+    with pytest.raises(ValueError, match="CATALOGUE_HUMAN_OWNER_REQUIRED"):
+        prepare(value["manifestPath"], tmp_path / "service-state", output)
+    assert not output.exists()

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as NS
 
 import pytest
-from agent_console import conversation_sources, planning_candidates
+from agent_console import conversation_sources
 from agent_console.authority_contracts import AuthorityError
 from agent_console.catalogue_dialogue_input import DialogueMetadataPort
 from agent_console.catalogue_dialogue_protocol import (
@@ -17,6 +17,14 @@ from agent_console.catalogue_dialogue_protocol import (
 from agent_console.conversation_catalogue_input import identity
 from agent_console.private_conversation import digest
 from test_conversation_source_reads import readable_source  # noqa: F401
+
+
+def source_reader(read):
+    def read_owned(c, scope, work, kind, ref):
+        assert work is None
+        return read(c, scope, kind, ref)
+
+    return read_owned
 
 
 @pytest.fixture
@@ -46,7 +54,9 @@ def scan(readable_source, monkeypatch):  # noqa: F811
         return deepcopy(f.content), ref.resource_id
 
     monkeypatch.setattr(conversation_sources, "identities", identities)
-    monkeypatch.setattr(planning_candidates, "read_published", read)
+    monkeypatch.setattr(
+        conversation_sources, "read_owned_published", source_reader(read)
+    )
     monkeypatch.setattr(conversation_sources.time, "monotonic", lambda: counter["time"])
     return NS(f=f, rows=rows, time=counter, limits=limits, read=read)
 
@@ -239,7 +249,9 @@ def test_actual_sql_timeout_is_unavailable_not_empty_catalogue(scan, monkeypatch
     def timeout(*a, **kw):
         raise psycopg.errors.QueryCanceled("synthetic no secret")
 
-    monkeypatch.setattr(planning_candidates, "read_published", timeout)
+    monkeypatch.setattr(
+        conversation_sources, "read_owned_published", source_reader(timeout)
+    )
     frame = actual.prepare(scan.f.call.context, "chat", "message").frame
     assert frame["status"] == "UNAVAILABLE" and frame["complete"] is False
     assert frame["candidates"] == []
@@ -298,7 +310,9 @@ def test_unpublished_exact_source_is_not_projected(scan, monkeypatch):
             raise PlanningError("CANDIDATE_VERSION_UNAVAILABLE")
         return scan.read(c, scope, kind, ref, **kwargs)
 
-    monkeypatch.setattr(planning_candidates, "read_published", read)
+    monkeypatch.setattr(
+        conversation_sources, "read_owned_published", source_reader(read)
+    )
     result, observation = metadata(scan, monkeypatch)
     assert all(x["source"]["resource_id"] != "knowledge:a009-handover" for x in result)
     assert observation["scanComplete"] is False

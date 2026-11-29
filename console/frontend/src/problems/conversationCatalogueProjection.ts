@@ -1,7 +1,8 @@
+import {readMultisourceCatalogue} from './conversationMultisourceProjection';
 /** Metadata is a proposal, never an adopted source or permission. */
 export type CatalogueSource={resource_id:string;revision_id:string;digest:string};
 export type CatalogueCandidate={token:string;source:CatalogueSource;sourceContentDigest:string;sourceSchema:string;sourceTitle?:string;documentMetadata?:{id:string;title:string;role:'SUBMISSION'|'POLICY';scope?:string}[];name?:string;label?:string;periods?:string[];documentTitles?:string[];suggested:boolean};
-export type CatalogueView={state:'AVAILABLE'|'EMPTY'|'UNAVAILABLE'|'PENDING';frameDigest?:string;truncated:boolean;candidates:CatalogueCandidate[];invalid?:boolean;protocol?:'catalogue-dialogue.v1';complete?:boolean;dialogueDigest?:string;inputMessageId?:string;rootMessageId?:string;criticalUnknowns?:string[];selectionReason?:string;matchedToken?:string;autoSelection?:{token:string;sourceDecisionDigest:string;basis:'SYSTEM_INFERENCE_NOT_USER_CONFIRMATION'}};
+export type CatalogueView={state:'AVAILABLE'|'EMPTY'|'UNAVAILABLE'|'PENDING';frameDigest?:string;truncated:boolean;candidates:CatalogueCandidate[];invalid?:boolean;protocol?:'catalogue-dialogue.v1'|'catalogue-multisource.v1';matchingComplete?:boolean;comparisons?:{token:string;match:'MATCH'|'NOT_MATCH'|'UNCERTAIN';reason:string;verified:boolean}[];complete?:boolean;dialogueDigest?:string;inputMessageId?:string;rootMessageId?:string;criticalUnknowns?:string[];selectionReason?:string;matchedToken?:string;autoSelection?:{token:string;sourceDecisionDigest:string;basis:'SYSTEM_INFERENCE_NOT_USER_CONFIRMATION'}};
 const sha=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const text=(v:unknown,max=400):v is string=>typeof v==='string'&&v.length>0&&v.length<=max;
@@ -12,6 +13,7 @@ const unavailable=():CatalogueView=>({state:'UNAVAILABLE',truncated:false,candid
 export function readConversationCatalogue(response:unknown):CatalogueView|null{
  if(!object(response)||response.resultKind==='DIRECT_ANSWER')return null;
  const observation=response.catalogueObservation,route=response.conversationRoute;
+ if(object(observation)&&observation.protocol==='catalogue-multisource.v1')return readMultisourceCatalogue(response);
  if(observation===undefined)return object(route)&&('candidateSuggestions'in route)?unavailable():null;
  if(!object(observation)||observation.executionStarted!==false)return unavailable();
  if(observation.state==='RECEIPT_ONLY')return Array.isArray(observation.candidates)&&observation.candidates.length===0?{state:'PENDING',truncated:false,candidates:[]}:unavailable();
@@ -58,5 +60,8 @@ function readDialogueDecision(value:unknown,observation:Record<string,unknown>,c
 
 /** A bounded discovery observation, never proof that material is absent. */
 export function incompleteCatalogueWithoutMatch(view:CatalogueView|null,selectedToken?:unknown){
- return Boolean(view?.protocol==='catalogue-dialogue.v1'&&['AVAILABLE','EMPTY'].includes(view.state)&&(view.complete===false||view.truncated)&&!view.candidates.some(item=>item.suggested||item.token===view.matchedToken||item.token===selectedToken));
+ return Boolean((view?.protocol==='catalogue-dialogue.v1'||view?.protocol==='catalogue-multisource.v1')&&['AVAILABLE','EMPTY'].includes(view.state)&&(view.complete===false||view.truncated)&&!view.candidates.some(item=>item.suggested||item.token===view.matchedToken||item.token===selectedToken));
 }
+
+/** No v6 selection owner has been composed in this first codec group. */
+export function catalogueSelectionVersionSupported(protocol:unknown,enabled=false){return protocol===undefined||protocol==='catalogue-dialogue.v1'||protocol==='catalogue-multisource.v1'&&enabled}

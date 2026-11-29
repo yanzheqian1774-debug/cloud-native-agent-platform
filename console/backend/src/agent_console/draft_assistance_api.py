@@ -27,7 +27,9 @@ class BeginDraftAssistance(BaseModel):
     expectedParentVersion: int = Field(default=0, ge=0)
     predecessorInvocationId: str | None = Field(default=None, max_length=128)
     conversationRouting: bool = False
-    conversationProtocol: Literal["catalogue-dialogue.v1"] | None = None
+    conversationProtocol: (
+        Literal["catalogue-dialogue.v1", "catalogue-multisource.v1"] | None
+    ) = None
     failedRetryOf: str | None = Field(default=None, min_length=1, max_length=128)
     conversationId: str | None = Field(default=None, min_length=1, max_length=128)
     conversationMessageId: str | None = Field(
@@ -183,6 +185,11 @@ def install_draft_assistance_routes(
 
         def service_for(context, identity):
             from .draft_assistance import DraftScope
+            from .test_subject_dispatch import configured_services
+
+            subjects = configured_services(app)
+            if subjects is not None:
+                return subjects.for_invocation(context, identity)
 
             value = service.repository.get(DraftScope.from_context(context), identity)
             if value and value.conversation_context:
@@ -206,6 +213,7 @@ def install_draft_assistance_routes(
                     for candidate in (
                         routing_service,
                         *retained_routing_services,
+                        *getattr(app.state, "retained_catalogue_services", ()),
                         getattr(
                             getattr(app.state, "conversation_catalogue_input", None),
                             "service",
@@ -262,22 +270,30 @@ def install_draft_assistance_routes(
             from .understanding_source_presentation import current_source_capability
 
             _, context = authenticate(request)
+            from .test_subject_dispatch import configured_services
+
+            subjects = configured_services(app)
+            actual_routing = (
+                subjects.for_context(context).routing
+                if subjects is not None
+                else routing_service
+            )
             return {
                 "result": {
-                    "catalogueSourceSelection": selection_available(app),
+                    "catalogueSourceSelection": selection_available(app, context),
                     "catalogueDialogue": dialogue_capabilities(app, context),
                     "selectedSourceContext": current_source_capability(
-                        routing_service,
-                        available(routing_service, context)
+                        actual_routing,
+                        available(actual_routing, context)
                         and getattr(app.state, "understanding_adoption", None)
                         is not None,
                     ),
                     "conversationUnderstanding": service.profile.adapter_revision
                     in {"v3", "v3-execution", "v3-relation"},
-                    "conversationRelationRouting": available(routing_service, context),
+                    "conversationRelationRouting": available(actual_routing, context),
                     "initialUnderstandingAdoption": (
-                        routing_service is not None
-                        and routing_service.profile.adapter_revision
+                        actual_routing is not None
+                        and actual_routing.profile.adapter_revision
                         in {
                             "v3-relation-adoption",
                             "v3-relation-adoption-source",
@@ -286,7 +302,7 @@ def install_draft_assistance_routes(
                         }
                         and getattr(app.state, "understanding_adoption", None)
                         is not None
-                        and available(routing_service, context)
+                        and available(actual_routing, context)
                     ),
                 }
             }
@@ -391,13 +407,18 @@ def install_draft_assistance_routes(
         @app.post(f"{PREFIX}/draft-assistance/invocations", status_code=201)
         async def begin(body: BeginDraftAssistance, request: Request):
             from .conversation_actions import original_action
+            from .test_subject_dispatch import configured_services
 
             catalogue = getattr(request.app.state, "conversation_catalogue_input", None)
 
             def catalogue_requested():
-                if getattr(catalogue, "protocol", None) == "catalogue-dialogue.v1":
+                if getattr(catalogue, "protocol", None) in {
+                    "catalogue-dialogue.v1",
+                    "catalogue-multisource.v1",
+                }:
                     return bool(
-                        body.conversationProtocol == "catalogue-dialogue.v1"
+                        body.conversationProtocol
+                        == getattr(catalogue, "protocol", None)
                         and body.conversationId
                         and not body.parentContextId
                         and not body.parentTurnId
@@ -423,9 +444,100 @@ def install_draft_assistance_routes(
             )
 
             def action(context):
+                nonlocal catalogue, active_service, use_catalogue
+                from .test_subject_dispatch import configured_services
+
+                subjects = configured_services(request.app)
+                if subjects is not None:
+                    leaf = subjects.for_context(context)
+                    catalogue = leaf.input
+                    use_catalogue = catalogue_requested()
+                    active_service = (
+                        catalogue.service
+                        if use_catalogue
+                        else leaf.routing
+                        if body.conversationRouting
+                        else leaf.root
+                    )
+                # Retained v5 keys are exact READ only; never reframe through v6.
+                if (
+                    getattr(catalogue, "protocol", None) == "catalogue-multisource.v1"
+                    and body.conversationProtocol == "catalogue-dialogue.v1"
+                    and body.conversationId
+                    and body.conversationMessageId
+                    and not any(
+                        (
+                            body.parentContextId,
+                            body.parentTurnId,
+                            body.predecessorInvocationId,
+                            body.failedRetryOf,
+                        )
+                    )
+                ):
+                    from .private_conversation import digest as retained_digest
+
+                    old_key = "conversation:" + retained_digest(
+                        [
+                            body.conversationId,
+                            body.conversationMessageId,
+                            body.idempotencyKey,
+                        ]
+                    )
+                    original = catalogue.existing(context, old_key)
+                    if (
+                        original is not None
+                        and original.profile_revision_id
+                        != catalogue.service.profile.profile_revision_id
+                    ):
+                        from .catalogue_derived_read import project_catalogue_response
+                        from .conversation_answer_retention import (
+                            require_target as require_retained_target,
+                        )
+
+                        if request.headers.get(
+                            "x-conversation-id"
+                        ) or request.headers.get("x-conversation-intent"):
+                            raise DraftAssistanceError("CONVERSATION_CONTEXT_CONFLICT")
+                        old_service = service_for(context, original.invocation_id)
+                        old_context = original.conversation_context or {}
+                        if (
+                            old_context.get("conversationId") != body.conversationId
+                            or old_context.get("messageId")
+                            != body.conversationMessageId
+                            or old_service.profile.adapter_revision
+                            != "v5-catalogue-dialogue"
+                        ):
+                            raise DraftAssistanceError("CATALOGUE_CONTEXT_CHANGED")
+                        require_retained_target(
+                            request.app.state.conversation_actions,
+                            context,
+                            body.conversationId,
+                            body.conversationMessageId,
+                            body.content,
+                        )
+                        result = _payload(
+                            old_service.read(context, original.invocation_id)
+                        )
+                        if (
+                            original.state.value == "SUCCEEDED"
+                            or original.terminal_observation_id
+                        ):
+                            result["result"] = project_catalogue_response(
+                                old_service.catalogue_input, context, result["result"]
+                            )
+                        else:
+                            result["result"]["catalogueObservation"] = {
+                                "state": "RECEIPT_ONLY",
+                                "candidates": [],
+                                "executionStarted": False,
+                            }
+                        return result
                 dialogue = bool(
                     catalogue_requested()
-                    and body.conversationProtocol == "catalogue-dialogue.v1"
+                    and body.conversationProtocol
+                    in {"catalogue-dialogue.v1", "catalogue-multisource.v1"}
+                    and body.conversationProtocol
+                    == getattr(catalogue, "protocol", None)
                 )
                 permitted = bool(
                     catalogue_requested()
@@ -441,9 +553,9 @@ def install_draft_assistance_routes(
                 active_service = (
                     catalogue.service
                     if use_catalogue
-                    else routing_service
+                    else (leaf.routing if subjects is not None else routing_service)
                     if body.conversationRouting
-                    else service
+                    else (leaf.root if subjects is not None else service)
                 )
                 from .conversation_answer_retention import require_target, retain
                 from .private_conversation import ConversationError, digest
@@ -786,7 +898,7 @@ def install_draft_assistance_routes(
                         ctx, identity
                     )
                 )
-                if use_catalogue
+                if use_catalogue or configured_services(request.app) is not None
                 else (active_service or service).authorize_stream,
             )
 
@@ -798,10 +910,9 @@ def install_draft_assistance_routes(
         ):
             def action(context):
                 from .draft_assistance import DraftScope
+                from .test_subject_dispatch import catalogue_input_for
 
-                catalogue = getattr(
-                    request.app.state, "conversation_catalogue_input", None
-                )
+                catalogue = catalogue_input_for(request.app, context)
                 if catalogue:
                     value = catalogue.service.repository.get(
                         DraftScope.from_context(context), invocation_id
@@ -837,9 +948,7 @@ def install_draft_assistance_routes(
                 selected = service_for(context, invocation_id)
                 response = selected.read(context, invocation_id)
                 value = _payload(response)
-                catalogue = getattr(
-                    request.app.state, "conversation_catalogue_input", None
-                )
+                catalogue = getattr(selected, "catalogue_input", None)
                 if catalogue is not None and selected is catalogue.service:
                     from .catalogue_derived_read import catalogue_observation
 

@@ -6,9 +6,9 @@ from .catalogue_source_selection import (
     DIALOGUE_REVISION,
     model_evidence,
     stored_selection,
+    supports_revision,
 )
 from .context_call_admission import lock, request_row
-from .conversation_catalogue_input import REVISION
 from .conversation_planning_admission import require_resolved_source
 from .draft_assistance import DraftInvocationState, DraftResultKind, DraftScope
 from .draft_assistance_postgres import PostgresDraftAssistanceRepository
@@ -34,7 +34,7 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
             "CATALOGUE_ADMISSION_REQUIRED",
         )
         require(
-            selection.service.profile.adapter_revision in {REVISION, DIALOGUE_REVISION},
+            supports_revision(selection, selection.service.profile.adapter_revision),
             "CATALOGUE_PROFILE_REQUIRED",
         )
         require(
@@ -58,7 +58,7 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
         if (
             value is not None
             and value.snapshot
-            and value.snapshot.adapter_revision in {REVISION, DIALOGUE_REVISION}
+            and supports_revision(self.selection, value.snapshot.adapter_revision)
         ):
             row = request_row(c, value.context_id)
             require(
@@ -87,7 +87,7 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
         if (
             value is None
             or not value.snapshot
-            or value.snapshot.adapter_revision not in {REVISION, DIALOGUE_REVISION}
+            or not supports_revision(self.selection, value.snapshot.adapter_revision)
         ):
             return super()._source(c, context, invocation_id, history=history)
         evidence = self._source_evidence(c, context, invocation_id)
@@ -113,7 +113,7 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
         if (
             actual is None
             or not actual.snapshot
-            or actual.snapshot.adapter_revision not in {REVISION, DIALOGUE_REVISION}
+            or not supports_revision(self.selection, actual.snapshot.adapter_revision)
         ):
             return super()._source_evidence(c, context, invocation_id)
         account, now, expires = self._policy(c, context)
@@ -126,6 +126,13 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
             and value.input_source is None,
             "READY_RESULT_REQUIRED",
         )
+        if value.snapshot.adapter_revision == "v6-catalogue-multisource":
+            require(
+                not ((value.conversation_route or {}).get("sourceDecision") or {}).get(
+                    "criticalUnknowns"
+                ),
+                "MULTISOURCE_BUSINESS_CLARIFICATION_REQUIRED",
+            )
         row = request_row(c, value.context_id)
         require(row is not None, "CONTEXT_NOT_FOUND")
         conversation = row["record"].get("conversation_id")
@@ -142,6 +149,11 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
             "CONVERSATION_DENIED",
         )
         selected_admission = self.catalogue_admission
+        from .test_subject_owned_policy import require_subject_context
+
+        require_subject_context(
+            self.policy, selected_admission, c, context, row["record"]
+        )
         require(
             row["record"].get("configuration") == selected_admission.configuration
             and value.profile_revision_id
@@ -149,7 +161,7 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
             and value.snapshot is not None
             and value.snapshot.profile_digest
             == selected_admission.configuration["profile_digest"]
-            and value.snapshot.adapter_revision in {REVISION, DIALOGUE_REVISION}
+            and supports_revision(self.selection, value.snapshot.adapter_revision)
             and value.parent_turn_id is None
             and value.predecessor_invocation_id is None,
             "CATALOGUE_ADMISSION_REQUIRED",
@@ -162,9 +174,17 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
         )
         # Read actual model receipt and every as-sent metadata source; no new call.
         self.work_reader.candidate_reads(c, context, value, now)
-        dialogue = (value.conversation_context or {}).get("catalogueDialogueProvenance")
-        if value.snapshot.adapter_revision == DIALOGUE_REVISION:
-            from .catalogue_dialogue_claim import unresolved
+        multisource = value.snapshot.adapter_revision == "v6-catalogue-multisource"
+        dialogue = (value.conversation_context or {}).get(
+            "catalogueMultisourceContext"
+            if multisource
+            else "catalogueDialogueProvenance"
+        )
+        if value.snapshot.adapter_revision == DIALOGUE_REVISION or multisource:
+            if multisource:
+                from .catalogue_multisource_claim import unresolved
+            else:
+                from .catalogue_dialogue_claim import unresolved
 
             require(
                 dialogue is not None
@@ -270,10 +290,9 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
         return row, account, now, expires, value, ancestry
 
     def _record(self, c, context, source, account, expires, value, selected, ancestry):
-        if not value.snapshot or value.snapshot.adapter_revision not in {
-            REVISION,
-            DIALOGUE_REVISION,
-        }:
+        if not value.snapshot or not supports_revision(
+            self.selection, value.snapshot.adapter_revision
+        ):
             return super()._record(
                 c, context, source, account, expires, value, selected, ancestry
             )
@@ -328,7 +347,7 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
         if (
             actual is None
             or not actual.snapshot
-            or actual.snapshot.adapter_revision not in {REVISION, DIALOGUE_REVISION}
+            or not supports_revision(self.selection, actual.snapshot.adapter_revision)
         ):
             return super().admit(c, context, invocation_id)
         source, account, now, expires, value, selected, ancestry = self._source(
@@ -415,7 +434,7 @@ class CatalogueBusinessAdmission(OwnedBusinessAdmission):
         )
         row["understanding_input_source"] = (
             self._selection(c, context, value)["selectedBusinessSource"]
-            if value.snapshot.adapter_revision in {REVISION, DIALOGUE_REVISION}
+            if supports_revision(self.selection, value.snapshot.adapter_revision)
             else value.input_source
         )
         row["owned_business_admission_id"] = binding.admission_id

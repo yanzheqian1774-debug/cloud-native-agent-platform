@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help setup sync lock format format-check lint test check clean tree status console-e2e frontend-check agent-workbench-e2e skill-mcp-workbench-e2e knowledge-workbench-e2e knowledge-real-check
+.PHONY: help setup sync lock format format-check lint test check clean tree status console-e2e frontend-check agent-workbench-e2e skill-mcp-workbench-e2e knowledge-workbench-e2e knowledge-real-check test-targeted release-check
 
 help:
 	@echo "Cloud Native Multi-Agent Platform"
@@ -12,7 +12,9 @@ help:
 	@echo "  make format        Format Python code"
 	@echo "  make format-check  Verify Python formatting"
 	@echo "  make lint          Run Ruff lint checks"
-	@echo "  make test          Run pytest"
+	@echo "  make test          Run the full pytest suite"
+	@echo "  make test-targeted TEST_TARGETS=...  Run explicit affected test node IDs"
+	@echo "  make release-check Run full backend and frontend release checks"
 	@echo "  make check         Run all local quality checks"
 	@echo "  make clean         Remove local Python caches"
 	@echo "  make tree          Show project structure"
@@ -40,6 +42,13 @@ lint:
 
 test:
 	uv run pytest
+
+test-targeted:
+	@test -n "$(strip $(TEST_TARGETS))" || { echo "TEST_TARGETS is required; use make test for the full suite." >&2; exit 2; }
+	@for target in $(TEST_TARGETS); do case "$$target" in -*|*..*) echo "Explicit existing test file/node required: $$target" >&2; exit 2;; esac; file=$${target%%::*}; test -f "$$file" || { echo "Test file not found: $$file" >&2; exit 2; }; done
+	uv run pytest $(TEST_TARGETS)
+
+release-check: check frontend-check
 
 check: lint format-check test
 	@echo "All local quality checks passed."

@@ -7,7 +7,7 @@ read-only preflight and must never be invoked lazily from a request handler.
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from .native_host_policy_set import DiscoveryLeaf, LeafKind, PolicySetDiscovery
+from .native_host_policy_set import V1, DiscoveryLeaf, LeafKind, PolicySetDiscovery
 from .native_host_service_discovery import Discovery
 
 
@@ -63,7 +63,11 @@ class PolicySetAssembly:
                 entries[scope] = LeafAssembly(kind, config, assembly, discovery)
             configuration.verify()
             self.discovery = PolicySetDiscovery(
-                DiscoveryLeaf(entry.kind, entry.discovery) for entry in entries.values()
+                (
+                    DiscoveryLeaf(entry.kind, entry.discovery)
+                    for entry in entries.values()
+                ),
+                version=getattr(configuration, "version", V1),
             )
         except BaseException as error:
             try:

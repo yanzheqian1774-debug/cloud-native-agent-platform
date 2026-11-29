@@ -388,6 +388,16 @@ def bind_reservation(c, owner, reservation_id, value, *, invocation=None):
                         "schemaVersion": "provider-budget-extension-basis.v2",
                         "contextAdoption": adoption,
                     }
+    if invocation is not None:
+        from .provider_budget_subject_basis import native_subject_binding
+
+        native = native_subject_binding(c, owner, invocation)
+        if native is not None:
+            record = {
+                **record,
+                "schemaVersion": "provider-budget-extension-basis.v3",
+                "nativeSubjectBasis": native,
+            }
     c.execute(
         "INSERT INTO "
         "draft_provider_budget.reservation_extension_basis(namespace,"
@@ -427,6 +437,16 @@ def dispatch(c, owner, invocation):
         "reservationId": reservation_id,
         "selection": _selected(owner).model_dump(mode="json") if value else None,
     }
+    if row["record"].get("schemaVersion") == "provider-budget-extension-basis.v3":
+        from .provider_budget_subject_basis import native_subject_binding
+
+        native = native_subject_binding(c, owner, invocation)
+        _fail(value is not None and native is not None, "RESERVATION_BINDING_MISMATCH")
+        expected = {
+            **expected,
+            "schemaVersion": "provider-budget-extension-basis.v3",
+            "nativeSubjectBasis": native,
+        }
     if row["record"].get("schemaVersion") == "provider-budget-extension-basis.v2":
         _fail(value is not None, "RESERVATION_BINDING_MISMATCH")
         from .context_call_admission import request_row

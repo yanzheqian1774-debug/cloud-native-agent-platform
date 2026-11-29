@@ -755,6 +755,9 @@ def build_workbench_composition(
                             else ()
                         ),
                     ),
+                    subject_owners=getattr(
+                        catalogue_dialogue_composition, "subject_admission_owners", None
+                    ),
                     readmission_plan=configured_plan(
                         os.environ.get("CONTEXT_CALL_READMISSION_PLAN"),
                         os.environ.get("CONTEXT_CALL_READMISSION_PLAN_SHA256"),
@@ -1181,6 +1184,23 @@ def build_workbench_composition(
             )
         elif fixed_question_composition is not None:
             raise ValueError("FIXED_QUESTION_CHAT_READ_OWNERS_REQUIRED")
+        # No policy means no management authority; self metadata/readback remain
+        # session-scoped. An explicit pin is mandatory when enabling writes.
+        from .account_maintenance import AccountMaintenance, ManagementPolicy
+        from .account_maintenance_api import install_account_maintenance
+
+        account_path = os.environ.get("WORKBENCH_ACCOUNT_MAINTENANCE_POLICY")
+        account_sha = os.environ.get("WORKBENCH_ACCOUNT_MAINTENANCE_POLICY_SHA256")
+        if bool(account_path) != bool(account_sha):
+            raise AuthorityError("ACCOUNT_POLICY_INVALID")
+        account_policy = (
+            ManagementPolicy.load(account_path, account_sha) if account_path else None
+        )
+        directory_installers += (
+            install_account_maintenance(
+                AccountMaintenance(foundation.sessions, authorizer, account_policy)
+            ),
+        )
         application = create_workbench_bff(
             foundation.sessions,
             authorizer,

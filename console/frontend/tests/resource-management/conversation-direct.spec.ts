@@ -1,9 +1,10 @@
 import {withCurrentWorkForRoute} from './current-work.fixture';
 import {test,expect,type Page} from '@playwright/test';
 async function directFixture(page:Page,firstKind='DIRECT_ANSWER'){
- const state={availableSources:[] as Record<string,unknown>[],missingResult:false,notDispatched:false,lastResult:null as Record<string,unknown>|null,recoveries:0,calls:[] as Record<string,unknown>[],sources:0,writes:[] as string[],journal:{version:0,state:{key:'new-question',phase:'UNDERSTAND',question:'解释一下资料核对的方法',userMessageId:'q1',messages:[{id:'user:1',text:'解释一下资料核对的方法'}],log:[]} as Record<string,unknown>},messages:[{message_id:'q1',content:'解释一下资料核对的方法',author_id:'human:ordinary',disposition:'GOAL_RECORDED'}] as Record<string,unknown>[],version:1};
+ const state={directMetadataFrame:false,metadataReads:0,availableSources:[] as Record<string,unknown>[],missingResult:false,notDispatched:false,lastResult:null as Record<string,unknown>|null,recoveries:0,calls:[] as Record<string,unknown>[],sources:0,writes:[] as string[],journal:{version:0,state:{key:'new-question',phase:'UNDERSTAND',question:'解释一下资料核对的方法',userMessageId:'q1',messages:[{id:'user:1',text:'解释一下资料核对的方法'}],log:[]} as Record<string,unknown>},messages:[{message_id:'q1',content:'解释一下资料核对的方法',author_id:'human:ordinary',disposition:'GOAL_RECORDED'}] as Record<string,unknown>[],version:1};
  await page.route('**/api/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname,body=req.method()==='POST'?req.postDataJSON():null,result=(value:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),value,'human:ordinary')}});
+  if(!path.startsWith('/api/'))return route.continue();
   if(req.method()!=='GET')state.writes.push(path);
   if(path.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:ordinary',tenantId:'tenant',securityDomain:'domain'},csrfToken:'csrf',session:{}}});
   if(path.endsWith('/development-administrator'))return result({enabled:false});
@@ -16,12 +17,13 @@ async function directFixture(page:Page,firstKind='DIRECT_ANSWER'){
   if(path.endsWith('/conversations/direct'))return result({conversation:{conversation_id:'direct',title:'普通交流',version:state.version},messages:state.messages,links:[]});
   if(path.includes('/understanding-results/')){state.recoveries++;if(state.notDispatched)return route.fulfill({status:404,json:{reasonCode:'CONVERSATION_REQUEST_NOT_DISPATCHED'}});if(state.missingResult)return route.fulfill({status:404,json:{reasonCode:'CONVERSATION_RESULT_NOT_FOUND'}});expect(path.endsWith('/q1')).toBe(true);expect(new URL(req.url()).searchParams.get('requestKey')).toBe('new-question:draft:1');return result(state.lastResult)}
   if(path.endsWith('/conversation-sources')){state.sources++;return result({items:state.availableSources})}
+  if(req.method()==='GET'&&path.includes('/draft-assistance/invocations/')){state.metadataReads++;return result({items:[]})}
   if(path.endsWith('/draft-assistance/invocations')){
    const input=JSON.parse(body.content);expect(input.messages.every((m:{id:string})=>m.id.startsWith('user:')&&m.id.length<=64)).toBe(true);state.calls.push(body);
    if(firstKind==='FORMAT_FAILURE'){state.lastResult={state:'FAILED',resultKind:null,reasonCode:'OUTPUT_SCHEMA_INVALID',settlementStatus:'ESTIMATE_SETTLED',localWorkerState:'REAPED',invocationId:'failed-1',conversationDelivery:{state:'NOT_COMPLETED'}};return result(state.lastResult)}
    expect(body.conversationId).toBe('direct');expect(body.conversationMessageId).toBe(state.messages.at(-1)?.message_id);
    const n=state.calls.length,kind=n===1?firstKind:'DIRECT_ANSWER',answer=kind==='DIRECT_ANSWER'?(n===1?'先**明确核对目标**，再检查资料依据。':'补充说明：逐项记录依据与缺口。'):null;
-   const response={state:'SUCCEEDED',resultKind:kind,invocationId:'invocation-'+n,contextId:'context',turnId:'turn-'+n,turnVersion:n,aggregateVersion:2,answer,dataNeeds:[],draft:null,clarificationQuestion:kind==='NEEDS_CLARIFICATION'?'你希望核对哪一份资料？':null,understanding:[],submittedAt:'2026-11-12T02:00:00Z',reasonCode:null,conversationDelivery:{state:'SAVED',messageId:'a'+n}};
+   const response={...(state.directMetadataFrame&&kind==='DIRECT_ANSWER'?{conversationRoute:{candidateFrameDigest:'a'.repeat(64),candidateSuggestions:[]}}:{}),state:'SUCCEEDED',resultKind:kind,invocationId:'invocation-'+n,contextId:'context',turnId:'turn-'+n,turnVersion:n,aggregateVersion:2,answer,dataNeeds:[],draft:null,clarificationQuestion:kind==='NEEDS_CLARIFICATION'?'你希望核对哪一份资料？':null,understanding:[],submittedAt:'2026-11-12T02:00:00Z',reasonCode:null,conversationDelivery:{state:'SAVED',messageId:'a'+n}};
    state.messages.push({message_id:'a'+n,content:answer??response.clarificationQuestion,kind:'SOURCE',author_id:'human:ordinary',facts:{assistantResponse:true,state:'SUCCEEDED',requestKey:body.idempotencyKey,userMessageId:body.conversationMessageId,response,source:{kind:'DRAFT',invocationId:response.invocationId,contextId:'context',turnId:response.turnId,turnVersion:n}}});state.version++;state.lastResult=response;return result(response);
   }
   if(path.endsWith('/problems'))return result({problems:[]});
@@ -31,12 +33,13 @@ async function directFixture(page:Page,firstKind='DIRECT_ANSWER'){
 }
 
 test('simple answer refresh and followup use original conversation without task calls',async({page})=>{
- const state=await directFixture(page);await page.goto('/work?conversation=direct');
+ const state=await directFixture(page);state.directMetadataFrame=true;await page.goto('/work?conversation=direct');
  await expect(page.locator('#conversation-message-a1 .private-user')).toContainText('先明确核对目标');
  await expect(page.locator('#conversation-message-a1 .private-user strong')).toHaveText('明确核对目标');
  await expect(page.getByLabel('继续提问',{exact:true})).toBeVisible();await expect(page.locator('.f3-progress-rail')).toBeHidden();
  expect(state.calls).toHaveLength(1);expect(state.sources).toBe(0);await expect(page.getByText('已记录',{exact:true})).toHaveCount(0);
  await page.reload();await expect(page.locator('#conversation-message-a1')).toBeVisible();expect(state.calls).toHaveLength(1);
+ await expect(page.getByRole('region',{name:'本次可核对的资料'})).toHaveCount(0);expect(state.metadataReads).toBe(0);
  await page.getByLabel('继续提问',{exact:true}).fill('再详细说一点');await page.getByRole('button',{name:'发送',exact:true}).click();
  await expect(page.locator('#conversation-message-a2 .private-user')).toContainText('补充说明');
  expect(state.calls).toHaveLength(2);expect(state.sources).toBe(0);

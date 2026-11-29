@@ -34,6 +34,7 @@ def recover_inputs(c, ctx, conversation, catalogue, sources, policy, grants):
 
     inputs = {}
     original_reads = set()
+    dependency_limit = 24
     for source in sources:
         value = PostgresDraftAssistanceRepository._latest(
             c, DraftScope.from_context(ctx), source["invocationId"]
@@ -44,13 +45,28 @@ def recover_inputs(c, ctx, conversation, catalogue, sources, policy, grants):
         require(original_chat == conversation)
         # dependencies already validates the exact original version/actor/frame.
         proof = value.conversation_context[KEY]
-        require(proof["version"] in {LEGACY_VERSION, DIALOGUE_VERSION})
-        # v1 has no prior chain; v2 retains its complete original fact checks.
-        priors = (
-            []
-            if proof["version"] == LEGACY_VERSION
-            else load_prior_values(c, ctx, value)
+        require(
+            proof["version"]
+            in {
+                LEGACY_VERSION,
+                DIALOGUE_VERSION,
+                "catalogue-invocation-provenance.v3-multisource",
+            }
         )
+        # v1 has no prior chain; v2 retains its complete original fact checks.
+        if proof["version"] == "catalogue-invocation-provenance.v3-multisource":
+            from .catalogue_multisource_history import (
+                load_prior_values as load_multisource_priors,
+            )
+
+            priors = load_multisource_priors(c, ctx, value)
+            dependency_limit = 48
+        else:
+            priors = (
+                []
+                if proof["version"] == LEGACY_VERSION
+                else load_prior_values(c, ctx, value)
+            )
         original_reads.update(read_grant(v) for v in (value, *priors))
         for item in original_inputs:
             key = digest(
@@ -64,7 +80,7 @@ def recover_inputs(c, ctx, conversation, catalogue, sources, policy, grants):
                 }
             )
             inputs[key] = item
-    require(len(inputs) <= 24)
+    require(len(inputs) <= dependency_limit)
     bound = grants_on_connection(grants, c)
     require(
         not static_read_revoked(grants.generation, ctx, original_reads),
@@ -170,7 +186,23 @@ def recover_inputs(c, ctx, conversation, catalogue, sources, policy, grants):
     )
     # Original issuer/TTL/requestability/current identity, revoke/deny checks,
     # decision facts and same-key receipt recovery. No global publication resolve.
-    result = prepare(
-        policy, grants, ctx, c, key, _exact_targets=tuple(targets.values())
-    )
-    return [*result["items"], *unavailable]
+    if dependency_limit == 24:
+        result = prepare(
+            policy, grants, ctx, c, key, _exact_targets=tuple(targets.values())
+        )
+        return [*result["items"], *unavailable]
+    # Independent new 48 dependency contract, existing subset decision bound24.
+    # All snapshots/denial guards above run before the first decision.
+    items = []
+    values = tuple(targets.values())
+    for offset in range(0, len(values), 16):
+        result = prepare(
+            policy,
+            grants,
+            ctx,
+            c,
+            key + ":" + str(offset),
+            _exact_targets=values[offset : offset + 16],
+        )
+        items.extend(result["items"])
+    return [*items, *unavailable]

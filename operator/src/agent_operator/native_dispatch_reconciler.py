@@ -774,6 +774,24 @@ def build_native_dispatch_from_environment(
                 raise NativeDispatchWorkerError("PREPARED_SKILL_CONFIGURATION_INVALID")
             from agent_console.prepared_native_composition import compose
 
+            subject_grant_service = None
+            native_loop_path = environment.get("NATIVE_LOOP_RUNTIME_FILE")
+            if native_loop_path and "subjectBudgetPolicy" in json.loads(
+                Path(native_loop_path).read_text()
+            ):
+                if service_policy_path:
+                    raise NativeDispatchWorkerError("NATIVE_HUMAN_SUBJECT_BUDGET_ONLY")
+                from agent_console.grant_administration_application import (
+                    GrantAdministrationService,
+                )
+
+                subject_grant_service = GrantAdministrationService(
+                    authority,
+                    reader,
+                    generation,
+                    continuation_owner=None,
+                    recovery_epoch=recovery_epoch,
+                )
             caller, prepared_composition = compose(
                 execution.pool,
                 database_url,
@@ -785,6 +803,11 @@ def build_native_dispatch_from_environment(
                 native_loop_path=environment.get("NATIVE_LOOP_RUNTIME_FILE"),
                 durable_wait_path=environment.get("NATIVE_DURABLE_WAIT_CONFIGURATION"),
                 authorization_bundle_check=authorization_bundle_check,
+                **(
+                    {"subject_grant_service": subject_grant_service}
+                    if subject_grant_service is not None
+                    else {}
+                ),
                 **({"environment": environment} if explicit_environment else {}),
             )
             transport = ManagedSkillNativeTransport(caller)

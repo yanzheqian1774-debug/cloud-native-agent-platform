@@ -494,6 +494,7 @@ def build_draft_assistance_composition(
     migrations_path: Path,
     allow_local_https_mock: bool = False,
     catalogue_dialogue: bool = False,
+    catalogue_multisource: bool = False,
 ) -> DraftAssistanceComposition:
     if not runtime_configuration_path.is_absolute():
         raise DraftAssistanceError("DRAFT_PROFILE_INVALID")
@@ -501,6 +502,10 @@ def build_draft_assistance_composition(
         document = json.loads(runtime_configuration_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise DraftAssistanceError("DRAFT_PROFILE_UNAVAILABLE") from exc
+    if type(catalogue_multisource) is not bool or (
+        catalogue_multisource and catalogue_dialogue
+    ):
+        raise DraftAssistanceError("MULTISOURCE_EXPLICIT_FACTORY_REQUIRED")
     if type(catalogue_dialogue) is not bool:
         raise DraftAssistanceError("DIALOGUE_EXPLICIT_FACTORY_REQUIRED")
     parser = _profile
@@ -511,10 +516,16 @@ def build_draft_assistance_composition(
 
         parser = parse_registered_profile
         service_type = CatalogueDraftAssistanceService
+    if catalogue_multisource:
+        from .catalogue_multisource_composition import parse_registered_profile
+        from .catalogue_understanding_service import CatalogueDraftAssistanceService
+
+        parser = parse_registered_profile
+        service_type = CatalogueDraftAssistanceService
     profile, pepper_path, real_configuration, budget_configuration = parser(
         document, allow_local_https_mock=allow_local_https_mock
     )
-    if catalogue_dialogue and not isinstance(
+    if (catalogue_dialogue or catalogue_multisource) and not isinstance(
         real_configuration, OpenAIResponsesConfiguration
     ):
         raise DraftAssistanceError("DIALOGUE_REAL_RESPONSES_PROFILE_REQUIRED")
@@ -589,7 +600,15 @@ def build_draft_assistance_composition(
                 credentials = ExactFileOpenAICredentialResolver(
                     real_configuration, **resolver_arguments
                 )
-                if catalogue_dialogue:
+                if catalogue_multisource:
+                    from .catalogue_multisource_adapter import (
+                        MultisourceCredentialResolver,
+                        MultisourceUnderstandingTransport,
+                    )
+
+                    credentials = MultisourceCredentialResolver(credentials)
+                    transport = MultisourceUnderstandingTransport(real_configuration)
+                elif catalogue_dialogue:
                     from .catalogue_dialogue_adapter import (
                         DialogueCredentialResolver,
                         DialogueUnderstandingTransport,

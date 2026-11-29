@@ -72,6 +72,22 @@ def load(path):
         and not path.stat().st_mode & 0o077,
         "DIALOGUE_POLICY_PRIVATE_FILE_REQUIRED",
     )
+    import json
+
+    if (
+        json.loads(path.read_text()).get("schemaVersion")
+        == "f3-catalogue-test-subject-set.v1"
+    ):
+        from .test_subject_composition import load_subject_set
+
+        return load_subject_set(path)
+    if (
+        json.loads(path.read_text()).get("schemaVersion")
+        == "f3-catalogue-multisource-admission.v1"
+    ):
+        from .catalogue_multisource_runtime import load as load_multisource
+
+        return load_multisource(path)
     policy = DialogueAdmissionPolicy.model_validate_json(path.read_text())
     policy.purpose()
     return policy
@@ -266,6 +282,10 @@ class CatalogueDialogueComposition:
 
 def reader_spec(path):
     policy = load(path)
+    if policy.schemaVersion == "f3-catalogue-multisource-admission.v1":
+        from .catalogue_multisource_runtime import reader_spec as multisource_spec
+
+        return multisource_spec(path)
     return NS(
         configuration=policy.configuration.model_dump(),
         experience=NS(

@@ -46,6 +46,7 @@ def compose(
     durable_wait_path=None,
     authorization_bundle_check=None,
     environment=None,
+    subject_grant_service=None,
 ):
     if mode == "ontology-sales-v1":
         from .sales_ontology_executor import SalesOntologyExecutor
@@ -269,6 +270,11 @@ def compose(
                 durable_wait_path=durable_wait_path,
                 **({"environment": environment} if environment is not None else {}),
                 skill_repository=composition.invocation_repository,
+                **(
+                    {"subject_grant_service": subject_grant_service}
+                    if subject_grant_service is not None
+                    else {}
+                ),
                 authorize_current=authorize_native
                 if authorization_bundle_check
                 else None,

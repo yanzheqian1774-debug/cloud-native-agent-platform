@@ -4,6 +4,7 @@
 No HTTP, automatic adoption, new quota, source permission or invocation replay.
 """
 
+from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import datetime
 from hashlib import sha256
@@ -85,6 +86,64 @@ class Adoption(BaseModel):
         )
 
 
+def parse_command(document):
+    if (
+        isinstance(document, dict)
+        and document.get("schemaVersion")
+        == "provider-budget-context-adoption-command.v4"
+    ):
+        from .provider_budget_subject_basis import AutomaticBasis
+
+        return AutomaticBasis.model_validate(document)
+    if (
+        isinstance(document, dict)
+        and document.get("schemaVersion")
+        == "provider-budget-context-adoption-command.v3"
+    ):
+        from .provider_budget_subject_basis import SubjectBasis
+
+        return SubjectBasis.model_validate(document)
+    if (
+        isinstance(document, dict)
+        and document.get("schemaVersion")
+        == "provider-budget-context-adoption-command.v2"
+    ):
+        from .provider_budget_context_successor import parse_v2
+
+        return parse_v2(document)
+    return Adoption.model_validate(document)
+
+
+def validate_command(c, owner, command, value, activation, *, preparing=False):
+    if command.schemaVersion == "provider-budget-context-adoption-command.v4":
+        from .provider_budget_subject_basis import validate_automatic
+
+        return validate_automatic(
+            c, owner, command, value, activation, issuer_current=preparing
+        )
+    if command.schemaVersion == "provider-budget-context-adoption-command.v3":
+        from .provider_budget_subject_basis import validate
+
+        return validate(c, owner, command, value, activation, issuer_current=preparing)
+    if command.schemaVersion == "provider-budget-context-adoption-command.v2":
+        from .provider_budget_context_successor import validate_predecessor
+
+        return validate_predecessor(c, owner, command, value, activation)
+    return validate_root(command, value, activation)
+
+
+def record_schema(command):
+    if command.schemaVersion == "provider-budget-context-adoption-command.v4":
+        return "provider-budget-context-adoption.v4"
+    if command.schemaVersion == "provider-budget-context-adoption-command.v3":
+        return "provider-budget-context-adoption.v3"
+    return (
+        "provider-budget-context-adoption.v2"
+        if command.schemaVersion == "provider-budget-context-adoption-command.v2"
+        else SCHEMA
+    )
+
+
 def migration(owner):
     return owner.migration_path.parent / "0082_provider_budget_context_adoption.sql"
 
@@ -92,14 +151,16 @@ def migration(owner):
 def available(c):
     return bool(
         c.execute(
-            "SELECT to_regclass('draft_provider_budget.extension_context_adoptions') name"
+            "SELECT "
+            "to_regclass('draft_provider_budget.extension_context_adoptions') name"
         ).fetchone()["name"]
     )
 
 
 def marker(c, owner):
     row = c.execute(
-        "SELECT checksum,adapter FROM draft_provider_budget.schema_migrations WHERE version=%s",
+        "SELECT checksum,adapter FROM "
+        "draft_provider_budget.schema_migrations WHERE version=%s",
         (VERSION,),
     ).fetchone()
     require(
@@ -122,13 +183,15 @@ def migrate(owner):
         _root_lock(c, owner)
         extension(c, owner)
         row = c.execute(
-            "SELECT checksum,adapter FROM draft_provider_budget.schema_migrations WHERE version=%s",
+            "SELECT checksum,adapter FROM "
+            "draft_provider_budget.schema_migrations WHERE version=%s",
             (VERSION,),
         ).fetchone()
         if row is None:
             c.execute(migration(owner).read_text())
             c.execute(
-                "INSERT INTO draft_provider_budget.schema_migrations(version,checksum,adapter) VALUES(%s,%s,%s)",
+                "INSERT INTO "
+                "draft_provider_budget.schema_migrations(version,checksum,adapter) VALUES(%s,%s,%s)",
                 (VERSION, sha256(migration(owner).read_bytes()).hexdigest(), ADAPTER),
             )
         marker(c, owner)
@@ -158,7 +221,8 @@ def validate_root(command, value, activation):
 
 def activation_row(c, owner):
     return c.execute(
-        "SELECT allowance_id,extension_id,command_id,record,digest FROM draft_provider_budget.extension_activations WHERE namespace=%s AND security_domain=%s AND ledger_id=%s AND allowance_id=%s",
+        "SELECT allowance_id,extension_id,command_id,record,digest FROM "
+        "draft_provider_budget.extension_activations WHERE namespace=%s AND security_domain=%s AND ledger_id=%s AND allowance_id=%s",
         (*scope(owner), owner.allowance_id),
     ).fetchone()
 
@@ -187,6 +251,20 @@ def profile_perimeter(old, new, old_doc, new_doc):
 
 def runtime_evidence(c, owner, command, value):
     """Original parsers and same-transaction Model owner; no credential reads."""
+    if command.schemaVersion == "provider-budget-context-adoption-command.v4":
+        from .provider_budget_subject_basis import validate_automatic
+
+        return validate_automatic(
+            c, owner, command, value, activation_row(c, owner), issuer_current=True
+        )
+
+    if command.schemaVersion == "provider-budget-context-adoption-command.v3":
+        from .provider_budget_subject_basis import validate
+
+        return validate(
+            c, owner, command, value, activation_row(c, owner), issuer_current=True
+        )
+
     from types import SimpleNamespace
 
     from .catalogue_dialogue_composition import parse_registered_profile
@@ -207,14 +285,34 @@ def runtime_evidence(c, owner, command, value):
         "STANDING_AUTHORIZATION_INVALID",
     )
     old_doc, new_doc = command.oldRuntime.read(), command.newRuntime.read()
-    require(
-        old_doc.get("adapter")
-        == {"id": "openai-responses-draft", "revision": "v4-structured-conversation"},
-        "OLD_RUNTIME_INVALID",
-    )
-    old, _, old_cfg, old_budget = _profile(old_doc)
-    new, _, new_cfg, new_budget = parse_registered_profile(new_doc)
-    profile_perimeter(old, new, old_doc, new_doc)
+    successor = command.schemaVersion == "provider-budget-context-adoption-command.v2"
+    if successor:
+        from .provider_budget_context_successor import (
+            lock_model_revisions,
+            parse_runtimes,
+        )
+
+        old, old_cfg, old_budget, new, new_cfg, new_budget = parse_runtimes(
+            command, old_doc, new_doc
+        )
+        lock_model_revisions(c, scope(owner)[:2], old, new)
+    else:
+        require(
+            old_doc.get("adapter")
+            == {
+                "id": "openai-responses-draft",
+                "revision": "v4-structured-conversation",
+            },
+            "OLD_RUNTIME_INVALID",
+        )
+        old, _, old_cfg, old_budget = _profile(old_doc)
+        new, _, new_cfg, new_budget = parse_registered_profile(new_doc)
+    if successor:
+        from .provider_budget_context_successor import bounded_profile_perimeter
+
+        bounded_profile_perimeter(command, old, new, old_doc, new_doc)
+    else:
+        profile_perimeter(old, new, old_doc, new_doc)
     require(
         old_cfg is not None
         and new_cfg is not None
@@ -271,6 +369,13 @@ def runtime_evidence(c, owner, command, value):
         == new_cfg.native_model_id,
         "MODEL_LINEAGE_CHANGED",
     )
+    from .provider_budget_context_successor import BoundedAdoptionV2
+
+    if isinstance(command, BoundedAdoptionV2):
+        require(
+            previous.revision == 9 and current.revision == 10,
+            "BYTE_CAP_MODEL_ORDINAL_CHANGED",
+        )
     require(
         previous.endpoint == current.endpoint
         and previous.connection_profile == current.connection_profile
@@ -312,7 +417,8 @@ def runtime_evidence(c, owner, command, value):
         "ADAPTER_CHANGED",
     )
     published = c.execute(
-        "SELECT record,digest FROM model_governance.policy_approval_decisions WHERE namespace=%s AND security_domain=%s AND decision_id=%s",
+        "SELECT record,digest FROM "
+        "model_governance.policy_approval_decisions WHERE namespace=%s AND security_domain=%s AND decision_id=%s",
         (*scope(owner)[:2], command.publicationDecisionId),
     ).fetchone()
     require(
@@ -362,27 +468,41 @@ def runtime_evidence(c, owner, command, value):
     }
 
 
-def prepare(owner, document):
+def prepare(owner, document, *, connection=None):
     """Original budget operator append; no implicit migration or activation."""
     from .provider_budget_extension import _root_lock
     from .provider_budget_extension import require as extension
 
-    command = Adoption.model_validate(document)
+    command = parse_command(document)
     require(
         command.selection.model_dump(mode="json") == owner.budget_extension,
         "SELECTION_CHANGED",
     )
-    with owner._connection() as c:
+    with (
+        nullcontext(connection) if connection is not None else owner._connection()
+    ) as c:
+        successor = command.schemaVersion in {
+            "provider-budget-context-adoption-command.v2",
+            "provider-budget-context-adoption-command.v3",
+            "provider-budget-context-adoption-command.v4",
+        }
+        if successor:
+            from .task_identity_continuity import lock_owner_generation
+
+            lock_owner_generation(c)
         _root_lock(c, owner)
         require(available(c), "NOT_PREPARED")
         marker(c, owner)
-        value = extension(c, owner)
+        value = extension(c, owner, lock=True) if successor else extension(c, owner)
         require(value is not None, "NOT_ACTIVE")
-        validate_root(command, value, activation_row(c, owner))
+        validate_command(
+            c, owner, command, value, activation_row(c, owner), preparing=True
+        )
         evidence = runtime_evidence(c, owner, command, value)
         payload = command.model_dump(mode="json")
         prior = c.execute(
-            "SELECT record,digest FROM draft_provider_budget.extension_context_adoptions WHERE namespace=%s AND security_domain=%s AND ledger_id=%s AND command_id=%s",
+            "SELECT record,digest FROM draft_provider_budget.extension_context_adoptions "
+            "WHERE namespace=%s AND security_domain=%s AND ledger_id=%s AND command_id=%s",
             (*scope(owner), command.commandId),
         ).fetchone()
         if prior:
@@ -395,13 +515,14 @@ def prepare(owner, document):
         now = c.execute("SELECT clock_timestamp() now").fetchone()["now"]
         require(now < command.expiresAt, "EXPIRED")
         record = {
-            "schemaVersion": SCHEMA,
+            "schemaVersion": record_schema(command),
             "command": payload,
             "preparedAt": now.isoformat(),
             "evidence": evidence,
         }
         c.execute(
-            "INSERT INTO draft_provider_budget.extension_context_adoptions(namespace,security_domain,ledger_id,extension_id,command_id,subject_id,authorization_digest,configuration_digest,record,digest,prepared_at,expires_at) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+            "INSERT INTO "
+            "draft_provider_budget.extension_context_adoptions(namespace,security_domain,ledger_id,extension_id,command_id,subject_id,authorization_digest,configuration_digest,record,digest,prepared_at,expires_at) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
             (
                 *scope(owner),
                 value.extensionId,
@@ -416,7 +537,8 @@ def prepare(owner, document):
             ),
         )
         actual = c.execute(
-            "SELECT record,digest FROM draft_provider_budget.extension_context_adoptions WHERE namespace=%s AND security_domain=%s AND ledger_id=%s AND command_id=%s",
+            "SELECT record,digest FROM draft_provider_budget.extension_context_adoptions "
+            "WHERE namespace=%s AND security_domain=%s AND ledger_id=%s AND command_id=%s",
             (*scope(owner), command.commandId),
         ).fetchone()
         require(
@@ -442,11 +564,20 @@ def _read_context(c, owner, row, value):
     marker(c, owner)
     basis = ContextBasis(
         subjectId=row.get("subject_id", ""),
-        authorizationDigest=row["record"]["authorization_digest"],
+        authorizationDigest=(
+            row["record"]["subject_authorization_digest"]
+            if row["record"].get("subject_basis_schema")
+            in {
+                "provider-budget-context-adoption.v3",
+                "provider-budget-context-adoption.v4",
+            }
+            else row["record"]["authorization_digest"]
+        ),
         configurationDigest=_digest(row["record"]["configuration"]),
     )
     found = c.execute(
-        "SELECT record,digest,prepared_at,expires_at FROM draft_provider_budget.extension_context_adoptions WHERE namespace=%s AND security_domain=%s AND ledger_id=%s AND extension_id=%s AND subject_id=%s AND authorization_digest=%s AND configuration_digest=%s",
+        "SELECT record,digest,prepared_at,expires_at FROM draft_provider_budget.extension_context_adoptions WHERE namespace=%s AND "
+        "security_domain=%s AND ledger_id=%s AND extension_id=%s AND subject_id=%s AND authorization_digest=%s AND configuration_digest=%s",
         (
             *scope(owner),
             value.extensionId,
@@ -459,11 +590,27 @@ def _read_context(c, owner, row, value):
         return None
     require(
         found["digest"] == _digest(found["record"])
-        and found["record"].get("schemaVersion") == SCHEMA,
+        and found["record"].get("schemaVersion")
+        in {
+            SCHEMA,
+            "provider-budget-context-adoption.v2",
+            "provider-budget-context-adoption.v3",
+            "provider-budget-context-adoption.v4",
+        },
         "RECORD_CHANGED",
     )
-    command = Adoption.model_validate(found["record"]["command"])
-    validate_root(command, value, activation_row(c, owner))
+    command = parse_command(found["record"]["command"])
+    require(
+        found["record"]["schemaVersion"] == record_schema(command), "RECORD_CHANGED"
+    )
+    validate_command(c, owner, command, value, activation_row(c, owner))
+    if command.schemaVersion in {
+        "provider-budget-context-adoption-command.v3",
+        "provider-budget-context-adoption-command.v4",
+    }:
+        from .provider_budget_subject_basis import require_context_binding
+
+        require_context_binding(row, command)
     require(
         command.selection.model_dump(mode="json") == owner.budget_extension
         and command.basis() == basis

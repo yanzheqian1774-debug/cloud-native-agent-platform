@@ -5,8 +5,16 @@ from .context_call_admission import request_row
 
 
 class ContextAdmissionRegistry:
-    def __init__(self, root, planning, services=(), *, readmission_plan=None):
+    def __init__(
+        self, root, planning, services=(), *, readmission_plan=None, subject_owners=None
+    ):
         self.readmission_plan = readmission_plan
+        if subject_owners is not None:
+            from .test_subject_dispatch import SubjectAdmissionOwners
+
+            if not isinstance(subject_owners, SubjectAdmissionOwners):
+                raise AuthorityError("TEST_SUBJECT_TYPED_ADMISSIONS_REQUIRED")
+        self.subject_owners = subject_owners
         self.repository = root.repository
         if planning.repository is not self.repository:
             raise AuthorityError("CONTEXT_ADMISSION_REGISTRY_REPOSITORY_MISMATCH")
@@ -39,6 +47,10 @@ class ContextAdmissionRegistry:
             # Do not expose configuration registration to an unrelated reader.
             if context.principal_id != row["subject_id"]:
                 self.entries[0][1].delegation._admin(context, c)
+            if self.subject_owners is not None:
+                selected = self.subject_owners.for_row(row)
+                if selected is not None:
+                    return selected
             phase = row["record"].get("phase", "understanding")
             matches = [
                 owner

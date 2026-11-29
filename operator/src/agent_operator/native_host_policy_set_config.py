@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from types import MappingProxyType
 
-from .native_host_policy_set import LeafKind, scope_of
+from .native_host_policy_set import V1, V2, LeafKind, scope_of, validate_leaf_identities
 from .native_host_service_config import Configuration
 from .native_host_startup import owned_file
 
@@ -87,12 +87,13 @@ class PolicySetConfiguration:
         value = document(self.raw)
         if (
             set(value) != {"schema", "enabled", "leaves"}
-            or value["schema"] != "native-exact-host-policy-set.v1"
+            or value["schema"] not in {V1, V2}
             or value["enabled"] is not True
             or not isinstance(value["leaves"], list)
-            or len(value["leaves"]) != 2
+            or len(value["leaves"]) != (2 if value["schema"] == V1 else 4)
         ):
             raise ValueError("HOST_POLICY_SET_DISABLED_OR_INVALID")
+        self.version = value["schema"]
         self.files = {self.path: hashlib.sha256(self.raw).hexdigest()}
         self.ca_files = {}
         configs, kinds, fingerprints = {}, set(), set()
@@ -107,7 +108,7 @@ class PolicySetConfiguration:
             }:
                 raise ValueError("HOST_POLICY_SET_LEAF_INVALID")
             kind = LeafKind(leaf["kind"])
-            if kind in kinds:
+            if self.version == V1 and kind in kinds:
                 raise ValueError("HOST_POLICY_SET_DUPLICATE_KIND")
             kinds.add(kind)
             raw = {}
@@ -144,8 +145,21 @@ class PolicySetConfiguration:
             raise ValueError("HOST_POLICY_SET_DATABASE_MISMATCH")
         self.fingerprint = next(iter(fingerprints))
         self.leaves = MappingProxyType(configs)
-        first, second = [cfg for _, cfg in configs.values()]
-        if any(first.value[k] != second.value[k] for k in GLOBAL_FIELDS):
+        from types import SimpleNamespace as NS
+
+        validate_leaf_identities(
+            tuple(
+                NS(kind=kind, discovery=NS(scope=scope))
+                for scope, (kind, _cfg) in configs.items()
+            ),
+            self.version,
+        )
+        first = next(iter(configs.values()))[1]
+        if any(
+            first.value[k] != cfg.value[k]
+            for _, cfg in configs.values()
+            for k in GLOBAL_FIELDS
+        ):
             raise ValueError("HOST_POLICY_SET_GLOBAL_CONFIGURATION_MISMATCH")
         self.value, self.directory = first.value, first.directory
         manifest = document(owned_file(first.value["manifestPath"]))
@@ -162,7 +176,15 @@ class PolicySetConfiguration:
             )
             else ()
         )
-        source_files = (*DI_SOURCES, *dialogue_sources)
+        subject_sources = (
+            (
+                "console/backend/src/agent_console/test_subject_identity.py",
+                "console/backend/src/agent_console/test_subject_owned_policy.py",
+            )
+            if self.version == V2
+            else ()
+        )
+        source_files = (*DI_SOURCES, *dialogue_sources, *subject_sources)
         if not set(source_files) <= set(manifest["sourceHashes"]):
             raise ValueError("HOST_POLICY_SET_DI_SOURCE_PINS_REQUIRED")
         # Pin the actually imported DI modules as well as files on disk. A
@@ -173,6 +195,34 @@ class PolicySetConfiguration:
             loaded = importlib.import_module(module_name)
             if Path(loaded.__file__).resolve() != root / relative:
                 raise ValueError("HOST_POLICY_SET_SOURCE_ROOT_MISMATCH")
+        if self.version == V2:
+            from agent_console.owned_business_policy import OwnedBusinessPolicy
+            from agent_console.test_subject_identity import exact_test_identity
+
+            for scope, (kind, cfg) in self.leaves.items():
+                if kind != LeafKind.HUMAN_OWNED:
+                    continue
+                policy = OwnedBusinessPolicy.load(
+                    cfg.environment["OWNED_BUSINESS_ADMISSION_POLICY"]
+                )
+                loop_path = cfg.environment.get("NATIVE_LOOP_RUNTIME_FILE")
+                if not loop_path:
+                    raise ValueError("HOST_POLICY_SET_HUMAN_LOOP_REQUIRED")
+                loop = document(owned_file(loop_path))
+                if (
+                    not policy.enabled
+                    or not exact_test_identity(
+                        policy.tenantId,
+                        policy.securityDomain,
+                        policy.subjectId,
+                        policy.accountId,
+                    )
+                    or scope
+                    != (policy.tenantId, policy.securityDomain, policy.subjectId)
+                    or loop.get("subject") != policy.subjectId
+                    or loop.get("authorizationMode") != "EXACT_ORIGINAL_SUBJECT"
+                ):
+                    raise ValueError("HOST_POLICY_SET_HUMAN_EXACT_IDENTITY_REQUIRED")
         for _, cfg in self.leaves.values():
             loop_path = cfg.environment.get("NATIVE_LOOP_RUNTIME_FILE")
             if loop_path:

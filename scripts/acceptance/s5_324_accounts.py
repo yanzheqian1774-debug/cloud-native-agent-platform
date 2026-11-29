@@ -90,7 +90,10 @@ def main():
     )
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--username", choices=["demo324", "reviewer324"])
+    parser.add_argument(
+        "--username",
+        choices=["demo324", "reviewer324", "account-maintenance-acceptance"],
+    )
     parser.add_argument("--password-file", type=Path)
     parser.add_argument("--command-id")
     args = parser.parse_args()
@@ -103,6 +106,15 @@ def main():
     generation = StaticAuthorityLoader.load(
         Path(runtime["generationPath"]), expected_digest=runtime["generationDigest"]
     )
+    binding = None
+    if args.action != "migrate":
+        if not args.username or not args.command_id:
+            parser.error("--username and --command-id required")
+        binding = next(
+            (a for a in generation.local_accounts if a.username == args.username), None
+        )
+        if binding is None:
+            raise ValueError("LOCAL_ACCOUNT_BINDING_NOT_CONFIGURED")
     repo = PostgresAuthorityRepository(
         runtime["databaseUrl"], migration_path=Path(runtime["migrationPath"])
     )
@@ -111,13 +123,8 @@ def main():
             migrate(repo)
             print(json.dumps({"migration": 36, "accountsCreated": 0}))
             return
-        if not args.username or not args.command_id:
-            parser.error("--username and --command-id required")
         if repo.active_generation()[:2] != (generation.generation, generation.digest):
             raise ValueError("AUTHORITY_RECOVERY_REQUIRED")
-        binding = next(
-            a for a in generation.local_accounts if a.username == args.username
-        )
         password = None
         if args.action in {"CREATE", "RESET"}:
             if args.password_file is None:

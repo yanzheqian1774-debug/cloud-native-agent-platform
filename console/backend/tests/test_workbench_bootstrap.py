@@ -1,13 +1,66 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
+from inspect import getclosurevars
 from types import SimpleNamespace
 
 import pytest
 from agent_console import app as console_app
 from agent_console import workbench_bootstrap
+from agent_console.account_maintenance import AccountMaintenance
 from agent_console.authority_contracts import AuthorityError
 from fastapi import FastAPI, HTTPException
+
+
+@dataclass(frozen=True)
+class EmptyAccountGeneration:
+    local_accounts: tuple[object, ...] = ()
+
+
+@dataclass(frozen=True)
+class CompositionAuthenticator:
+    generation: EmptyAccountGeneration
+
+
+@dataclass(frozen=True)
+class CompositionSessions:
+    repository: object
+    authenticator: CompositionAuthenticator
+
+
+def capture_default_account_routes(
+    foundation, sessions, authorizer, policy, route_installers
+):
+    assert sessions is foundation.sessions
+    assert len(route_installers) == 1
+    (installer,) = route_installers
+    owner = getclosurevars(installer).nonlocals["owner"]
+    assert isinstance(owner, AccountMaintenance)
+    assert owner.sessions is foundation.sessions
+    assert owner.repository is foundation.repository
+    assert owner.authorizer is authorizer
+    assert owner.generation is foundation.sessions.authenticator.generation
+    assert owner.policy is None
+    assert owner.bindings == {}
+
+    def no_request_authority(*_args):
+        pytest.fail("composition must not authenticate or authorize a request")
+
+    app = FastAPI()
+    installer(app, no_request_authority, no_request_authority, policy)
+    assert {
+        (method, route.path)
+        for route in app.routes
+        if route.path.startswith("/api/workbench/v1/")
+        for method in route.methods
+    } == {
+        ("GET", "/api/workbench/v1/local-accounts"),
+        ("POST", "/api/workbench/v1/local-accounts/{account_id}/commands"),
+        ("GET", "/api/workbench/v1/local-accounts/{account_id}/commands/{command_id}"),
+        ("POST", "/api/workbench/v1/account/password"),
+    }
+    return app
 
 
 def runtime_file(tmp_path, database_url: str):
@@ -35,15 +88,18 @@ def test_composition_registers_business_and_read_only_workflow_operations(
     tmp_path, monkeypatch
 ) -> None:
     captured = {}
+    repository = object()
     foundation = SimpleNamespace(
         generation_controller=object(),
-        repository=object(),
+        repository=repository,
         grants=SimpleNamespace(
             authorization=object(),
             clock=lambda: None,
             identity_factory=lambda _prefix: "test-id",
         ),
-        sessions=object(),
+        sessions=CompositionSessions(
+            repository, CompositionAuthenticator(EmptyAccountGeneration())
+        ),
         continuation_owner=SimpleNamespace(signing_key=b"k" * 32),
         close=lambda: None,
     )
@@ -53,10 +109,20 @@ def test_composition_registers_business_and_read_only_workflow_operations(
         lambda *args, **kwargs: foundation,
     )
 
-    def capture(_sessions, _authorizer, _policy, *, grant_administration, operations):
+    def capture(
+        _sessions,
+        _authorizer,
+        _policy,
+        *,
+        grant_administration,
+        operations,
+        route_installers=(),
+    ):
         captured["grant_administration"] = grant_administration
         captured["operations"] = operations
-        return FastAPI()
+        return capture_default_account_routes(
+            foundation, _sessions, _authorizer, _policy, route_installers
+        )
 
     monkeypatch.setattr(workbench_bootstrap, "create_workbench_bff", capture)
     database_url = "postgresql://db.example/platform"
@@ -172,15 +238,18 @@ def test_composition_keeps_existing_business_routes_without_optional_workflow(
     tmp_path, monkeypatch, model_enabled
 ) -> None:
     captured = {}
+    repository = object()
     foundation = SimpleNamespace(
         generation_controller=object(),
-        repository=object(),
+        repository=repository,
         grants=SimpleNamespace(
             authorization=object(),
             clock=lambda: None,
             identity_factory=lambda _prefix: "test-id",
         ),
-        sessions=object(),
+        sessions=CompositionSessions(
+            repository, CompositionAuthenticator(EmptyAccountGeneration())
+        ),
         continuation_owner=SimpleNamespace(signing_key=b"k" * 32),
         close=lambda: None,
     )
@@ -190,10 +259,20 @@ def test_composition_keeps_existing_business_routes_without_optional_workflow(
         lambda *args, **kwargs: foundation,
     )
 
-    def capture(_sessions, _authorizer, _policy, *, grant_administration, operations):
+    def capture(
+        _sessions,
+        _authorizer,
+        _policy,
+        *,
+        grant_administration,
+        operations,
+        route_installers=(),
+    ):
         captured["grant_administration"] = grant_administration
         captured["operations"] = operations
-        return FastAPI()
+        return capture_default_account_routes(
+            foundation, _sessions, _authorizer, _policy, route_installers
+        )
 
     monkeypatch.setattr(workbench_bootstrap, "create_workbench_bff", capture)
     database_url = "postgresql://db.example/platform"

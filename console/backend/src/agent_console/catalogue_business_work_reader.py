@@ -8,9 +8,9 @@ from .catalogue_source_selection import (
     DIALOGUE_REVISION,
     model_evidence,
     stored_selection,
+    supports_revision,
 )
 from .context_call_admission import request_row
-from .conversation_catalogue_input import REVISION
 from .draft_assistance import DraftInvocationState, DraftResultKind, DraftScope
 from .draft_assistance_authorization import read_grant
 from .draft_assistance_postgres import PostgresDraftAssistanceRepository
@@ -58,8 +58,14 @@ class CatalogueBusinessWorkReader(OwnedBusinessWorkReader):
         from .owned_business_admission import observed_source
 
         _, inputs = dependencies(context, value)
-        if value.snapshot.adapter_revision == DIALOGUE_REVISION:
-            from .catalogue_dialogue_history import load_prior_values
+        if value.snapshot.adapter_revision in {
+            DIALOGUE_REVISION,
+            "v6-catalogue-multisource",
+        }:
+            if value.snapshot.adapter_revision == "v6-catalogue-multisource":
+                from .catalogue_multisource_history import load_prior_values
+            else:
+                from .catalogue_dialogue_history import load_prior_values
 
             priors = load_prior_values(c, context, value)
             if priors:
@@ -259,7 +265,11 @@ class CatalogueBusinessWorkReader(OwnedBusinessWorkReader):
             and r["modelInputSource"] is None
             and r["selectedBusinessSource"] == r["inputSource"]
             and r["modelEvidence"] == model_evidence(value)
-            and value.snapshot.adapter_revision in {REVISION, DIALOGUE_REVISION},
+            and supports_revision(
+                self.selection,
+                value.snapshot.adapter_revision,
+                self.catalogue_admission,
+            ),
             "RESULT_CHANGED",
         )
         self._reads(c, context, (read_grant(value),), now, history=history)
@@ -276,6 +286,26 @@ class CatalogueBusinessWorkReader(OwnedBusinessWorkReader):
             selected_receipt["selectedBusinessSource"] == r["inputSource"],
             "SOURCE_CHANGED",
         )
+        catalogue_admission = self.catalogue_admission
+        if getattr(catalogue_admission, "retained_catalogue_admissions", ()):
+            actual_row = request_row(c, value.context_id)
+            actual_record = (actual_row or {}).get("record", {})
+            matches = [
+                candidate
+                for candidate in (
+                    catalogue_admission,
+                    *catalogue_admission.retained_catalogue_admissions,
+                )
+                if candidate.configuration.get("profile_revision_id")
+                == value.profile_revision_id
+                and candidate.configuration.get("profile_digest")
+                == value.snapshot.profile_digest
+                and candidate.configuration == actual_record.get("configuration")
+                and candidate.experience.understanding_policy_digest
+                == actual_record.get("owned_understanding_policy_digest")
+            ]
+            require(len(matches) == 1, "CATALOGUE_EXACT_ADMISSION_UNAVAILABLE")
+            catalogue_admission = matches[0]
         contexts = {value.context_id}
         frozen = r.get("understandingBindings")
         require(
@@ -302,9 +332,9 @@ class CatalogueBusinessWorkReader(OwnedBusinessWorkReader):
                 and row["record"].get("experience_policy_digest") == p.rootPolicyDigest
                 and context_binding(row) == bindings[identity]
                 and row["record"].get("configuration")
-                == self.catalogue_admission.configuration
+                == catalogue_admission.configuration
                 and row["record"].get("owned_understanding_policy_digest")
-                == self.catalogue_admission.experience.understanding_policy_digest
+                == catalogue_admission.experience.understanding_policy_digest
                 and row["record"].get("question_only") is not True,
                 "CONTEXT_BINDING_CHANGED",
             )

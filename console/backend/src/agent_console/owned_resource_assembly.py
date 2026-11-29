@@ -296,7 +296,12 @@ def selection_work(
         work.ontologyCorrection is None,
         "ONTOLOGY_CORRECTION_SELECTION_REQUIRES_SUCCESSOR",
     )
-    reader = automation.owned_business.work_reader
+    from .test_subject_composition import SubjectBusinessDispatcher
+
+    business_owner = automation.owned_business
+    if isinstance(business_owner, SubjectBusinessDispatcher):
+        business_owner = business_owner.for_context(call.context)
+    reader = business_owner.work_reader
     ensure_no_pending_execution(call.connection, call.context, plan_reference(old_plan))
     original = reader.policy.selected(
         {

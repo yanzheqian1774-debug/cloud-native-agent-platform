@@ -1,0 +1,138 @@
+{
+  "fixtureKind": "SYNTHETIC_DESCRIPTOR_NO_KEYS_NO_EFFECTIVE_AUTHORITY",
+  "runtime": {
+    "schemaVersion": "draft-assistance-runtime.v1",
+    "transportKind": "REAL_PROVIDER",
+    "scope": {
+      "namespace": "s5-323-demo",
+      "securityDomain": "isolated-real-demo"
+    },
+    "profileRevisionId": "profile:f3-natural-dialogue:v1:20261129-r1",
+    "model": {
+      "id": "model:f3-conversation-experience:20261112",
+      "revisionId": "model-revision:f3-natural-dialogue:v1:20261129-r1",
+      "digest": "e5ae8d5159e65a7138a4bec948de686b64e2086b25bc80b885adef87c598b1f3"
+    },
+    "provider": {
+      "id": "provider:openai:gpt61-sol-planning-20261106",
+      "revisionId": "provider-revision:f3-natural-dialogue:v1:20261129-r1",
+      "digest": "02de43770bcc54556824e2560de2bdc53b0f6e0516111091f3fc25ae297b81a1"
+    },
+    "endpoint": {
+      "id": "endpoint:openai:gpt61-sol-planning-20261106",
+      "revisionId": "endpoint-revision:gpt61-sol-planning-20261106",
+      "digest": "3b68a99a2062d626bb47ee12c25b884658a7a3e36d2c62697282fd9c71ad9ba1"
+    },
+    "connectionProfile": {
+      "id": "connection-profile:gpt61-sol-planning-20261106",
+      "revisionId": "connection-profile-revision:gpt61-sol-planning-20261106",
+      "digest": "4e49d0ab74680ef7d9ac2bf7655c720b4a9bb8f4755b5965339b5440d7b322bb"
+    },
+    "adapter": {
+      "id": "openai-responses-draft",
+      "revision": "v5-catalogue-dialogue"
+    },
+    "outputSchemaVersion": "conversation-understanding-wire.v5-dialogue",
+    "targetFormatVersion": "draft-assistance-target.v1",
+    "maximumInputBytes": 16384,
+    "maximumOutputTokens": 8192,
+    "totalTimeoutSeconds": 60,
+    "pepperReference": "pepper:synthetic-bytecap",
+    "pepperVersion": "v1",
+    "pepperFile": "/synthetic/not-read-pepper",
+    "providerProtocol": "OPENAI_RESPONSES_V1",
+    "executionClass": "REAL_PROVIDER",
+    "responsesUrl": "https://api.openai.com/v1/responses",
+    "nativeModelId": "gpt-6.1-sol",
+    "maximumInputTokens": 65536,
+    "maximumResponseBytes": 64000,
+    "connectTimeoutSeconds": 5,
+    "readTimeoutSeconds": 55,
+    "credential": {
+      "reference": "secret-reference:synthetic-bytecap",
+      "version": "v1",
+      "resolverId": "exact-file-resolver",
+      "resolverRevision": "v1",
+      "file": "/synthetic/not-read-key"
+    },
+    "tls": {
+      "caFile": null
+    },
+    "budget": {
+      "ledgerId": "ledger:f3-main-experience:20261112",
+      "currency": "USD",
+      "callCap": 20,
+      "totalCostCapMicrousd": 1000000,
+      "inputPriceMicrousdPerMillionTokens": 2000000,
+      "outputPriceMicrousdPerMillionTokens": 10000000,
+      "allowanceId": "allowance:f3-main-experience:20261113",
+      "profilePricingRootDigest": "7a9d1eb5e629851a15e3b56d68a84de8e90269000131761544d59cbbe5ec48ed"
+    },
+    "policyDigest": "0e801d6dcb861c80009d1abf4d4421f91f4a4707cdc42fec382317594dc7ed96",
+    "profileDigest": "f13aada432bfdb487222dae6cfe5361ad383cfb42b607f554fbf74af0f63e1bc"
+  },
+  "command": {
+    "schemaVersion": "provider-budget-context-adoption-command.v1",
+    "commandId": "budget-context-adoption:f3-natural-dialogue:20261129-r1",
+    "selection": {
+      "schemaVersion": "provider-budget-extension-selection.v1",
+      "namespace": "s5-323-demo",
+      "securityDomain": "isolated-real-demo",
+      "ledgerId": "ledger:f3-main-experience:20261112",
+      "allowanceId": "allowance:f3-main-experience:20261113",
+      "extensionId": "budget-extension:f3-main-experience:20261120-r1",
+      "extensionDigest": "2dc4ba8019aa6de946e6bbb0f0e72ef44bcf8d275fcd43155f004bbe634cc304",
+      "authorizationEvidenceDigest": "6ce5a2d1363e587c157308701da74838997cee82db873939ca27a3bbcb798e54"
+    },
+    "activationCommandId": "budget-extension-activation:f3-main-experience:20261121-r1",
+    "activationDigest": "f9691a678f82984dd892ecaea155e6b8c7955422cb0396c18a61c6fc57d3c25b",
+    "subjectId": "human:demo323-approver",
+    "authorizationDigest": "c59064288262b1227c0280bf504d463d58f1146d85cedeb289694402c1f29a6c",
+    "oldConfiguration": {
+      "ledger_id": "ledger:f3-main-experience:20261112",
+      "configuration_digest": "90eb1eb49a332dcb885f3ea78219185f1cf69cd92e3d62181d3b08757e26edf1",
+      "profile_revision_id": "profile:f3-structured-question:v1:20261114-r1",
+      "profile_digest": "c891e7cada7d7871de45075aa832da7e3b05c840477a577d00792d4f88d213f1",
+      "model_target": "model:f3-conversation-experience:20261112:model-revision:f3-structured-question:v1:20261114-r1:37cf6902c9c78c3812d9bca6455fa378ac0d32ac26a83d18b95ee634fc8c03a1",
+      "calls": 100,
+      "input_tokens": 65536,
+      "output_tokens": 8192,
+      "cost_microusd": 10000000
+    },
+    "newConfiguration": {
+      "ledger_id": "ledger:f3-main-experience:20261112",
+      "configuration_digest": "10738c554ac21f5b3cea60372ee72720a866b1dc85e869a86c5320990552cae0",
+      "profile_revision_id": "profile:f3-natural-dialogue:v1:20261129-r1",
+      "profile_digest": "f13aada432bfdb487222dae6cfe5361ad383cfb42b607f554fbf74af0f63e1bc",
+      "model_target": "model:f3-conversation-experience:20261112:model-revision:f3-natural-dialogue:v1:20261129-r1:e5ae8d5159e65a7138a4bec948de686b64e2086b25bc80b885adef87c598b1f3",
+      "calls": 100,
+      "input_tokens": 65536,
+      "output_tokens": 8192,
+      "cost_microusd": 10000000
+    },
+    "originalAuthorizationEvidence": {
+      "path": "/synthetic/authorization.json",
+      "sha256": "6ce5a2d1363e587c157308701da74838997cee82db873939ca27a3bbcb798e54"
+    },
+    "standingAuthorization": {
+      "path": "/synthetic/standing-authorization.candidate.json",
+      "sha256": "bfc4d765c498e89da7fad6d3e2a1f0f3043c3c06c8f73bcc36461a1f7f4585c5"
+    },
+    "oldRuntime": {
+      "path": "/synthetic/understanding.json",
+      "sha256": "e18f0ddee731f6c12aa645a3429350ac682e3efe12daf9e7d2c8f20f49b292d4"
+    },
+    "newRuntime": {
+      "path": "/synthetic/understanding.candidate.json",
+      "sha256": "3c21cd61038d353d0fd1b7c80b494997c286eb7e22b3d6a357ab19509c1c6804"
+    },
+    "codeVerification": {
+      "path": "/synthetic/code-verification.json",
+      "sha256": "8f99c71323cdb825f39940d73bc1e221a0a8ecd0455d95ebda2a6f91334a11b5"
+    },
+    "publicationDecisionId": "model-policy:dc749e9e59995141fd2a8844976918d839261ed923d9eb784b57da8c2dee75ce",
+    "publicationDecisionDigest": "ebfd6ca3011012ac8ef6421a4c02ebf10f40ec6fad2006cc0b95d32bbab5f2f2",
+    "expiresAt": "2026-12-12T23:30:12.350586Z",
+    "externalWrites": false
+  }
+}

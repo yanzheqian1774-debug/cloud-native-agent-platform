@@ -82,12 +82,14 @@ from test_structured_understanding_wire import draft
 MIGRATIONS = Path(__file__).parents[1] / "migrations"
 
 
-def real_configuration(e, tmp_path, tls, *, normal=False):
+def real_configuration(
+    e, tmp_path, tls, *, normal=False, input_limit=150000, output_limit=2048
+):
     server, cert, _ = tls
     cfg = replace(
         _configuration(server, cert, _credential_file(tmp_path)),
-        maximum_input_tokens=150000,
-        maximum_output_tokens=2048,
+        maximum_input_tokens=input_limit,
+        maximum_output_tokens=output_limit,
         maximum_response_bytes=100000,
         total_timeout_seconds=15,
     )
@@ -97,8 +99,8 @@ def real_configuration(e, tmp_path, tls, *, normal=False):
         adapter_id="openai-responses-draft",
         adapter_revision="v4-structured-conversation",
         output_schema_version="conversation-understanding-wire.v4",
-        maximum_input_bytes=150000,
-        maximum_output_tokens=2048,
+        maximum_input_bytes=input_limit,
+        maximum_output_tokens=output_limit,
         total_timeout_seconds=15,
     )
     previous.transport = NS(configuration=cfg)

@@ -435,6 +435,8 @@ class PlanningBudget:
         )
         if getattr(identity, "service_budget_call", None) is not None:
             normalized.service_budget_call = identity.service_budget_call
+        if getattr(identity, "native_subject_budget_call", None) is not None:
+            normalized.native_subject_budget_call = identity.native_subject_budget_call
         return self.owner.reserve(key, normalized, quote)
 
     def dispatch_guard(self, identity, quote, *, connection=None):
@@ -445,6 +447,8 @@ class PlanningBudget:
         )
         if getattr(identity, "service_budget_call", None) is not None:
             normalized.service_budget_call = identity.service_budget_call
+        if getattr(identity, "native_subject_budget_call", None) is not None:
+            normalized.native_subject_budget_call = identity.native_subject_budget_call
         from contextlib import nullcontext
 
         guard = getattr(self.owner, "dispatch_guard", None)

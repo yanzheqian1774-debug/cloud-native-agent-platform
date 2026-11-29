@@ -46,6 +46,12 @@ def unresolved(c, ctx, proof, *, except_invocation):
 
 def require_claim(c, invocation):
     metadata = invocation.conversation_context or {}
+    if "catalogueMultisourceContext" in metadata:
+        from .catalogue_multisource_claim import (
+            require_claim as require_multisource_claim,
+        )
+
+        return require_multisource_claim(c, invocation)
     proof = metadata.get(KEY)
     if proof is None:
         return

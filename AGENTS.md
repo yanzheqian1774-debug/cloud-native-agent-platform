@@ -210,9 +210,33 @@ Inspect
 
 Run validation relevant to the change.
 
-Repository baseline commands include:
+Development commits retain the configured Ruff hooks. The full pytest hook
+runs only at the explicit manual stage; do not bypass hooks with --no-verify.
+Before committing a behavior change, run and record the relevant regression
+and affected integration tests, for example:
 
-    make check
+    make test-targeted TEST_TARGETS="tests/path/test_module.py::test_case"
+
+An empty selection is an error, not a successful no-op. This target accepts
+explicit node IDs; it does not claim to infer transitive impact. Review shared
+fixtures, callers, schemas, authorization, budget, and recovery dependencies.
+When the impact is uncertain, expand coverage up to the full suite. New files
+must receive explicit coverage rather than being silently excluded.
+
+At a stable stage release, the full non-mutating checks remain mandatory:
+
+    make release-check
+
+`make check` continues to run the complete backend suite, and CI continues to
+use it. A successful development commit does not authorize an installation.
+Release tooling must retain its full collected-case, skip-baseline, source,
+configuration, artifact-identity, and ordinary-account acceptance checks.
+Do not install from a commit-hook-only success. Build artifacts are reusable
+only for identical source, dependency, and build-configuration inputs.
+
+The full hook can also be invoked explicitly:
+
+    uv run pre-commit run pytest --hook-stage manual --all-files
 
 For targeted debugging, individual non-mutating checks may also be
 run directly, for example:

@@ -18,6 +18,11 @@ def prepare(manifest_path, state_directory, output, *, enabled=False, max_hosts=
         "OWNED_BUSINESS_ADMISSION_POLICY"
     ):
         raise ValueError("HOST_SERVICE_MIXED_AUTHORITY_MODE")
+    if os.environ.get("OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY") and (
+        not os.environ.get("OWNED_BUSINESS_ADMISSION_POLICY")
+        or os.environ.get("NATIVE_BOUND_SERVICE_EXECUTION_POLICY")
+    ):
+        raise ValueError("HOST_SERVICE_CATALOGUE_HUMAN_OWNER_REQUIRED")
     policy_name = "OWNED_BUSINESS_ADMISSION_POLICY"
     if os.environ.get("NATIVE_BOUND_SERVICE_EXECUTION_POLICY"):
         from agent_console.fixed_work_bound_policy import BoundServicePlanningPolicy
@@ -66,6 +71,7 @@ def prepare(manifest_path, state_directory, output, *, enabled=False, max_hosts=
                 "NATIVE_LOOP_RUNTIME_FILE",
                 "NATIVE_DURABLE_WAIT_CONFIGURATION",
                 "OWNED_BUSINESS_ONTOLOGY_CORRECTION_POLICY",
+                "OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY",
                 "PROVIDER_BUDGET_EXTENSION_POLICY",
                 "NATIVE_BOUND_SERVICE_LOCAL_BUDGET_POLICY",
             )

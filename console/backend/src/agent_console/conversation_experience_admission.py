@@ -154,6 +154,9 @@ class ConversationExperienceAdmission:
         self.history_policy_digest = digest(
             self.document.model_dump(mode="json", exclude_none=True)
         )
+        self._validate_configuration(configuration)
+
+    def _validate_configuration(self, configuration):
         limits = self.document.configuration.model_dump()
         if (
             limits != configuration
@@ -177,7 +180,7 @@ class ConversationExperienceAdmission:
         policy = self.document
         # Removing/replacing the operator file closes admission, not a lease renewal.
         try:
-            current = ExperiencePolicy.model_validate_json(self.path.read_text())
+            current = type(self.document).model_validate_json(self.path.read_text())
         except (OSError, ValueError) as exc:
             raise AuthorityError("CONTEXT_ADMISSION_EXPERIENCE_POLICY_INVALID") from exc
         if current != policy or self.path.stat().st_mode & 0o077:
@@ -339,6 +342,11 @@ class ConversationExperienceAdmission:
             r["record"]["state"] != "AUTHORIZATION_PENDING" for r in history
         ):
             raise AuthorityError("CONTEXT_ADMISSION_HISTORY_DENIED")
+        # New finite compositions install a typed owner; legacy instances have
+        # none and keep their original record bytes and behavior.
+        from .test_subject_experience import subject_context_fields
+
+        subject_fields = subject_context_fields(service, c, context, self)
         record = {
             "task_id": "F3-CONVERSATION-EXPERIENCE",
             "phase": "understanding",
@@ -354,6 +362,7 @@ class ConversationExperienceAdmission:
             "configuration": service.configuration,
             "experience_policy_digest": self.policy_digest,
             "authorization_digest": self.document.authorizationDigest,
+            **subject_fields,
             "conversation_id": binding[0],
             "first_user_message_id": binding[1],
             "scenario": "GENERAL_CONVERSATION_UNDERSTANDING"

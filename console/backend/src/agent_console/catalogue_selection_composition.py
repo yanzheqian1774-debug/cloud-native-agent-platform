@@ -47,13 +47,30 @@ def compose_catalogue_selection(
     return owner, bind_created_object(owner, legacy_binding)
 
 
-def selection_available(app):
-    owner = getattr(app.state, "catalogue_source_selection", None)
+def selection_available(app, context=None):
+    from .test_subject_dispatch import (
+        catalogue_input_for,
+        configured_services,
+        selection_for,
+    )
+
+    if configured_services(app) is not None and context is None:
+        return False
+    owner = (
+        selection_for(app, context)
+        if context is not None
+        else getattr(app.state, "catalogue_source_selection", None)
+    )
     business = getattr(owner, "business_owner", None)
     return bool(
         isinstance(owner, CatalogueSourceSelection)
         and isinstance(business, CatalogueBusinessAdmission)
-        and owner.port is getattr(app.state, "conversation_catalogue_input", None)
+        and owner.port
+        is (
+            catalogue_input_for(app, context)
+            if context is not None
+            else getattr(app.state, "conversation_catalogue_input", None)
+        )
         and owner.port.policy.enabled
         and business.policy.enabled
     )

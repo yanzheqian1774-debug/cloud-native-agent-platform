@@ -24,6 +24,12 @@ RESUMABLE = {"AUTHORIZATION_PENDING", "REQUESTED", "REQUESTED_AWAITING_CONTENT"}
 
 
 def provenance(binding):
+    if getattr(binding.port, "protocol", None) == "catalogue-multisource.v1":
+        from .catalogue_multisource_provenance import (
+            provenance as multisource_provenance,
+        )
+
+        return multisource_provenance(binding)
     if getattr(binding.port, "protocol", None) == "catalogue-dialogue.v1":
         from .catalogue_dialogue_provenance import provenance as dialogue_provenance
 
@@ -82,6 +88,10 @@ class CatalogueInvocationRepository:
             from .catalogue_dialogue_context import KEY as DIALOGUE_KEY
 
             metadata[DIALOGUE_KEY] = proof["dialogue"]
+        if proof["version"] == "catalogue-invocation-provenance.v3-multisource":
+            from .catalogue_multisource_provenance import CONTEXT_KEY
+
+            metadata[CONTEXT_KEY] = proof["dialogue"]
         recorded = replace(candidate, conversation_context=metadata)
         # Persistence/claim failure occurs BEFORE original service prepare/dispatch.
         current, won = self.original.claim(recorded)
@@ -99,6 +109,20 @@ def restore(port, context, invocation, *, conversation, message, read_only=False
     from .conversation_source_input import read_selected
 
     proof = (invocation.conversation_context or {}).get(KEY)
+    if (
+        isinstance(proof, dict)
+        and proof.get("version") == "catalogue-invocation-provenance.v3-multisource"
+    ):
+        from .catalogue_multisource_restore import restore as multisource_restore
+
+        return multisource_restore(
+            port,
+            context,
+            invocation,
+            conversation=conversation,
+            message=message,
+            read_only=read_only,
+        )
     if (
         isinstance(proof, dict)
         and proof.get("version") == "catalogue-invocation-provenance.v2-dialogue"

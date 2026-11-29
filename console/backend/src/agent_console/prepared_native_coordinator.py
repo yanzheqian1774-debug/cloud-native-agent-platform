@@ -1,6 +1,7 @@
 # ruff: noqa: E501 -- Explicit scoped SQL and grant identities.
 """Static ready-task assembly in the Execution owner; no Runtime effects here."""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from agent_core.execution_contract import (
@@ -263,3 +264,97 @@ class PreparedReadyDriver:
             except (AuthorityError, ExecutionPreparationError):
                 # Remains READY with no new Attempt/effect; current readiness is exposed by owner UI.
                 continue
+
+
+@dataclass(frozen=True)
+class NativeBudgetCommandProof:
+    """Private placement-to-finance projection, never a public command codec."""
+
+    subject: str
+    namespace: str
+    security_domain: str
+    credential_id: str
+    generation: int
+    recovery_epoch: int
+    command_id: str
+    command_digest: str
+    attempt_id: str
+    assignment_id: str
+
+
+def original_native_budget_command(command, principal_id, *, require_current=False):
+    """Normalize only the actual command held by the verified Native owner."""
+    from agent_core.execution_contract import NativeDispatchCommand
+
+    from .native_loop_runtime import COMMAND
+
+    if not (
+        isinstance(command, NativeDispatchCommand)
+        and (not require_current or COMMAND.get() is command)
+        and command.principal_id == principal_id
+        and command.authentication_source == "BROWSER_SESSION"
+    ):
+        return None
+    return NativeBudgetCommandProof(
+        subject=command.principal_id,
+        namespace=command.scope.namespace,
+        security_domain=command.scope.security_domain,
+        credential_id=command.credential_id,
+        generation=command.authority_generation.value,
+        recovery_epoch=command.recovery_epoch.value,
+        command_id=str(command.command_id),
+        command_digest=command.digest,
+        attempt_id=str(command.attempt_id),
+        assignment_id=str(command.assignment_id),
+    )
+
+
+@dataclass(frozen=True)
+class NativeBudgetDispatchProof:
+    """Exact persisted effect-started proof with normalized prepared lineage."""
+
+    command: NativeBudgetCommandProof
+    task_run_id: str | None
+    workflow_run_id: str | None
+    assignment_id: str | None
+
+
+def current_native_budget_dispatch(connection, command, principal_id):
+    """Validate the real command and canonical persisted bytes in one transaction.
+
+    Financial owners receive only private normalized data; no replacement command
+    or authority capability. UNKNOWN and every terminal remain ineligible.
+    """
+    from agent_core.execution_contract import canonical_bytes
+
+    from .execution_postgres import PostgresExecutionAuthorityRepository
+    from .prepared_execution_lineage import prepared_attempt
+
+    identity = original_native_budget_command(command, principal_id)
+    if identity is None:
+        return None
+    persisted = connection.execute(
+        (
+            "SELECT payload,command_digest,canonical_bytes,state,terminal_rec"
+            "ord FROM execution_authority.native_dispatch_commands WHERE name"
+            "space=%s AND security_domain=%s AND command_id=%s FOR SHARE"
+        ),
+        (identity.namespace, identity.security_domain, identity.command_id),
+    ).fetchone()
+    if not (
+        persisted is not None
+        and persisted["state"] == "EFFECT_STARTED"
+        and persisted["terminal_record"] is None
+        and persisted["command_digest"] == identity.command_digest
+        and bytes(persisted["canonical_bytes"]) == canonical_bytes(command)
+        and PostgresExecutionAuthorityRepository._dispatch_command(persisted["payload"])
+        == command
+    ):
+        return None
+    prepared = prepared_attempt(connection, command.scope, command.attempt_id)
+    return NativeBudgetDispatchProof(
+        command=identity,
+        task_run_id=prepared["task_run_id"] if prepared is not None else None,
+        workflow_run_id=prepared["workflow_run_id"] if prepared is not None else None,
+        assignment_id=prepared["assignment_id"] if prepared is not None else None,
+    )

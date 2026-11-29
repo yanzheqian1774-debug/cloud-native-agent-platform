@@ -168,7 +168,14 @@ def install_dialogue_input(
 
 
 def dialogue_capabilities(app, context):
-    port = getattr(app.state, "conversation_catalogue_input", None)
+    from .test_subject_dispatch import catalogue_input_for
+
+    port = catalogue_input_for(app, context)
+    if getattr(port, "protocol", None) == "catalogue-multisource.v1":
+        from .catalogue_multisource_owner import capabilities
+
+        return capabilities(app, context)
+    port = catalogue_input_for(app, context)
     if not isinstance(port, DialogueMetadataPort) or not port.policy.enabled:
         return None
     return {

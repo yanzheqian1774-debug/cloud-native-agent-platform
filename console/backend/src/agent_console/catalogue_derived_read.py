@@ -13,6 +13,15 @@ def dependencies(context, invocation):
     proof = (invocation.conversation_context or {}).get(KEY)
     if (
         isinstance(proof, dict)
+        and proof.get("version") == "catalogue-invocation-provenance.v3-multisource"
+    ):
+        from .catalogue_multisource_provenance import (
+            dependencies as multisource_dependencies,
+        )
+
+        return multisource_dependencies(context, invocation)
+    if (
+        isinstance(proof, dict)
         and proof.get("version") == "catalogue-invocation-provenance.v2-dialogue"
     ):
         from .catalogue_dialogue_provenance import dependencies as dialogue_dependencies
@@ -120,6 +129,13 @@ def require_derived_read(port, context, invocation):
         read_original(port, context, invocation)
         return
     proof = (invocation.conversation_context or {}).get(KEY) or {}
+    if proof.get("version") == "catalogue-invocation-provenance.v3-multisource":
+        from .catalogue_multisource_history import (
+            require_derived_read as multisource_read,
+        )
+
+        multisource_read(port, context, invocation)
+        return
     if proof.get("version") == "catalogue-invocation-provenance.v2-dialogue":
         from .catalogue_dialogue_history import require_prior_reads
 
@@ -216,6 +232,10 @@ def catalogue_observation(port, context, invocation):
             read_only=True,
         )
         result = public_frame(original.frame)
+        if getattr(port, "protocol", None) == "catalogue-multisource.v1":
+            from .catalogue_multisource_history import public_frame as multisource_frame
+
+            return multisource_frame(original)
         if getattr(port, "protocol", None) == "catalogue-dialogue.v1":
             result.update(
                 observationVersion="catalogue-observation.v2-dialogue",
@@ -251,7 +271,8 @@ def project_catalogue_response(port, context, value, *, binding=None):
         observation = (
             public_frame(binding.frame)
             if binding is not None
-            and getattr(port, "protocol", None) != "catalogue-dialogue.v1"
+            and getattr(port, "protocol", None)
+            not in {"catalogue-dialogue.v1", "catalogue-multisource.v1"}
             else catalogue_observation(port, context, response.invocation)
         )
         return {**value, "catalogueObservation": observation}

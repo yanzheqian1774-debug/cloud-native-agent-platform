@@ -98,6 +98,10 @@ class OwnedBusinessPolicy(BaseModel):
             raw = json.loads(path.read_text())
             if not isinstance(raw, dict):
                 raise AuthorityError("OWNED_BUSINESS_POLICY_INVALID")
+            if raw.get("schemaVersion") == "owned-business-admission.v5-test-subjects":
+                from .test_subject_owned_policy import SubjectOwnedBusinessPolicy
+
+                return SubjectOwnedBusinessPolicy.model_validate(raw)
             if raw.get("schemaVersion") == "owned-business-admission.v4":
                 from .owned_business_native_policy import OwnedBusinessPolicyV4
 

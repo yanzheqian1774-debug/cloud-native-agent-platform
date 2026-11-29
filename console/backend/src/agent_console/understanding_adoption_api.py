@@ -36,6 +36,14 @@ class CatalogueInferenceSelectionRequest(CatalogueSelectionRequest):
     sourceDecisionDigest: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class MultisourceSelectionRequest(CatalogueSelectionRequest):
+    version: Literal["catalogue-source-selection.v3-multisource"]
+
+
+class MultisourceInferenceSelectionRequest(CatalogueInferenceSelectionRequest):
+    version: Literal["catalogue-source-selection.v3-multisource-inference"]
+
+
 def install(app, authenticate, csrf):
     path = (
         f"{PREFIX}/conversations/{{conversation}}/understanding-results/"
@@ -51,15 +59,34 @@ def install(app, authenticate, csrf):
         write,
         selection=None,
         selection_read=False,
+        selection_version=None,
     ):
         session, context = authenticate(request)
         if write:
             csrf(request, session)
+        from .test_subject_dispatch import selection_for
+
         owner = (
-            getattr(app.state, "catalogue_source_selection", None)
+            selection_for(app, context)
             if selection is not None or selection_read
             else getattr(app.state, "understanding_adoption", None)
         )
+        if (
+            selection_read
+            and selection_version
+            in {
+                "catalogue-source-selection.v1",
+                "catalogue-source-selection.v2-inference",
+            }
+            and getattr(getattr(owner, "port", None), "protocol", None)
+            == "catalogue-multisource.v1"
+        ):
+            resolver = getattr(app.state, "retained_catalogue_selection_for", None)
+            if resolver is not None:
+                try:
+                    owner = resolver(context, conversation, key)
+                except (DraftAssistanceError, AuthorityError, ConversationError):
+                    owner = None
         if owner is None:
             return JSONResponse(
                 status_code=404,
@@ -97,7 +124,10 @@ def install(app, authenticate, csrf):
         message: str,
         requestKey: str,
         selectionVersion: Literal[
-            "catalogue-source-selection.v1", "catalogue-source-selection.v2-inference"
+            "catalogue-source-selection.v1",
+            "catalogue-source-selection.v2-inference",
+            "catalogue-source-selection.v3-multisource",
+            "catalogue-source-selection.v3-multisource-inference",
         ]
         | None = None,
     ):
@@ -108,6 +138,7 @@ def install(app, authenticate, csrf):
             requestKey,
             write=False,
             selection_read=selectionVersion is not None,
+            selection_version=selectionVersion,
         )
 
     @app.post(path)
@@ -117,7 +148,9 @@ def install(app, authenticate, csrf):
         message: str,
         body: AdoptionRequest
         | CatalogueSelectionRequest
-        | CatalogueInferenceSelectionRequest,
+        | CatalogueInferenceSelectionRequest
+        | MultisourceSelectionRequest
+        | MultisourceInferenceSelectionRequest,
     ):
         return invoke(
             request,

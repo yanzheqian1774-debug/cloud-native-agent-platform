@@ -1,0 +1,1039 @@
+{
+  "state": "SUCCEEDED",
+  "resultKind": "DRAFT_READY",
+  "catalogueObservation": {
+    "status": "AVAILABLE",
+    "coverage": "AUTHORIZED_REGISTERED_SYNTHETIC_KNOWLEDGE_ONLY",
+    "scope": "FULL_AUTHORIZED_REGISTERED_SYNTHETIC_KNOWLEDGE_SCOPE",
+    "scopeBasis": {
+      "kind": "CURRENT_READ_REGISTERED_KNOWLEDGE"
+    },
+    "enumerationCoverage": {
+      "observedCount": 16
+    },
+    "truncationReasons": [],
+    "authorityState": "CURRENT_VERIFIED",
+    "truncated": false,
+    "complete": true,
+    "candidates": [
+      {
+        "source": {
+          "resource_id": "source:0",
+          "revision_id": "r1",
+          "digest": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+        },
+        "sourceContentDigest": "9583c50b0a815f92d2b9511e68377f383743a73cdfbac84ede066b595d1a5138",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 0",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 0"
+        ],
+        "token": "f9786ac12028824242cf9120871d0d63f6367044bd8ded853d3e9c9d497b1144",
+        "sourceTitle": "Actual document 0",
+        "documentMetadata": [
+          {
+            "id": "d0",
+            "title": "Text 0",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:1",
+          "revision_id": "r1",
+          "digest": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+        },
+        "sourceContentDigest": "0a434a093f2e1891cc27b4ed4d3f9ce278170998c502ae122cb7da6c0e93981f",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 1",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 1"
+        ],
+        "token": "3f0e1d3e673577b12fa0a7db7529f26b113dff01e49bcee05eeace03693fad21",
+        "sourceTitle": "Actual document 1",
+        "documentMetadata": [
+          {
+            "id": "d1",
+            "title": "Text 1",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:2",
+          "revision_id": "r1",
+          "digest": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+        },
+        "sourceContentDigest": "a7b7589f72d8a7baf0f3c14a374a1a419ef5dd835d3dcefc934a0097d67b1da7",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 2",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 2"
+        ],
+        "token": "a83678e3bfa8793a02b4c880923b1ce820ef0dfeadccb13188dd78f7b4efbdde",
+        "sourceTitle": "Actual document 2",
+        "documentMetadata": [
+          {
+            "id": "d2",
+            "title": "Text 2",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:3",
+          "revision_id": "r1",
+          "digest": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+        },
+        "sourceContentDigest": "57a9c93c46f96a09bf8c625f2cbe855c67b4b33d3031262ce5ca006987ad96ae",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 3",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 3"
+        ],
+        "token": "2afc851bfef4d308096435d57bff873511eeef33dd257264b0d60c1645c13608",
+        "sourceTitle": "Actual document 3",
+        "documentMetadata": [
+          {
+            "id": "d3",
+            "title": "Text 3",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:4",
+          "revision_id": "r1",
+          "digest": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"
+        },
+        "sourceContentDigest": "6f3098630b6159dcadc1d79921336038889ac3c25dd02c358a050a18d837e687",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 4",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 4"
+        ],
+        "token": "1848b7df4ae26ca6d8bf0295b9c1507991f81f9a50c67bb513ab1b9c0bbd6b3d",
+        "sourceTitle": "Actual document 4",
+        "documentMetadata": [
+          {
+            "id": "d4",
+            "title": "Text 4",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:5",
+          "revision_id": "r1",
+          "digest": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+        },
+        "sourceContentDigest": "a4e566cd5341e9adb08305e9ff62b39321bc0ee293bd1698289dcb5bba73873b",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 5",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 5"
+        ],
+        "token": "196ef0732118963182c828f251efcac2ea42d6cb3b46051a1b57a95ca538172c",
+        "sourceTitle": "Actual document 5",
+        "documentMetadata": [
+          {
+            "id": "d5",
+            "title": "Text 5",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:6",
+          "revision_id": "r1",
+          "digest": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+        },
+        "sourceContentDigest": "19b6985e614c295a61868a983e6bb859e078159752f17b626be81f6485d9ebf5",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 6",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 6"
+        ],
+        "token": "6a76eeba6537d0c61f8730f6c25d3d16cc941fdf404eb29f30bc01f6fa16ed04",
+        "sourceTitle": "Actual document 6",
+        "documentMetadata": [
+          {
+            "id": "d6",
+            "title": "Text 6",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:7",
+          "revision_id": "r1",
+          "digest": "7902699be42c8a8e46fbbb4501726517e86b22c56a189f7625a6da49081b2451"
+        },
+        "sourceContentDigest": "0aa7bb890bdd8ca7f2e6c9aa24121aa87e601ab8262d38a4f5d16b47d441a880",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 7",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 7"
+        ],
+        "token": "d735067456fa65d1dcc9486d0fef52f239fe5dda7f04807d66e25c1ea61f7b2f",
+        "sourceTitle": "Actual document 7",
+        "documentMetadata": [
+          {
+            "id": "d7",
+            "title": "Text 7",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:8",
+          "revision_id": "r1",
+          "digest": "2c624232cdd221771294dfbb310aca000a0df6ac8b66b696d90ef06fdefb64a3"
+        },
+        "sourceContentDigest": "403ceb7b0f44552f22f00aa8f3e3c9c40fd60658083ed80fa869cfb00025732d",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 8",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 8"
+        ],
+        "token": "7a2110a223b49825de33be958b6c5067eb537ae2348633ad194a9e046148a072",
+        "sourceTitle": "Actual document 8",
+        "documentMetadata": [
+          {
+            "id": "d8",
+            "title": "Text 8",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:9",
+          "revision_id": "r1",
+          "digest": "19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7"
+        },
+        "sourceContentDigest": "e1fc9018d59ce09fc31c35540da3595f046f9fd3330e138d7aaeac8efa4a4f4d",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 9",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 9"
+        ],
+        "token": "ea3d9343a95e1721bccd92a0a02a8479ff81bc40cdd935e3443915df43e9e26e",
+        "sourceTitle": "Actual document 9",
+        "documentMetadata": [
+          {
+            "id": "d9",
+            "title": "Text 9",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:10",
+          "revision_id": "r1",
+          "digest": "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5"
+        },
+        "sourceContentDigest": "da2afbdd54d9245ccb46504f441afdb1b5fd825d09d7717d0f769e7932da1702",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 10",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 10"
+        ],
+        "token": "4082f48a3f660d356784742777a2041b2e05dd7cd9b2530ea6bbcb2a132d291e",
+        "sourceTitle": "Actual document 10",
+        "documentMetadata": [
+          {
+            "id": "d10",
+            "title": "Text 10",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:11",
+          "revision_id": "r1",
+          "digest": "4fc82b26aecb47d2868c4efbe3581732a3e7cbcc6c2efb32062c08170a05eeb8"
+        },
+        "sourceContentDigest": "d9accffad0bf310ffaf8e737e11ecf5fbeb353b88f7d5e24e1dde2e933a6167c",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 11",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 11"
+        ],
+        "token": "f3794f164a24218e1ab1faa133b5b3fa15dda6d29eff5aa7c9d2bf52b6674780",
+        "sourceTitle": "Actual document 11",
+        "documentMetadata": [
+          {
+            "id": "d11",
+            "title": "Text 11",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:12",
+          "revision_id": "r1",
+          "digest": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918"
+        },
+        "sourceContentDigest": "e31c4909f766419a04a4664f44d9a84ea9ccc8cbd7ad4f236eaca0d04d8dca8f",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 12",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 12"
+        ],
+        "token": "c9f5d75ce8fbdc2d7de9189d967a332cca274142fa249d3face0c6bc1c324ece",
+        "sourceTitle": "Actual document 12",
+        "documentMetadata": [
+          {
+            "id": "d12",
+            "title": "Text 12",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:13",
+          "revision_id": "r1",
+          "digest": "3fdba35f04dc8c462986c992bcf875546257113072a909c162f7e470e581e278"
+        },
+        "sourceContentDigest": "52785dff91afe7117519c3f8fe0c5fbdc14d30484361b6db47e55816c10011e4",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 13",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 13"
+        ],
+        "token": "c845f49cbf16f0454933d575e8b5e14ff47dcb406c594f45656b802c2dae0f66",
+        "sourceTitle": "Actual document 13",
+        "documentMetadata": [
+          {
+            "id": "d13",
+            "title": "Text 13",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:14",
+          "revision_id": "r1",
+          "digest": "8527a891e224136950ff32ca212b45bc93f69fbb801c3b1ebedac52775f99e61"
+        },
+        "sourceContentDigest": "f50af63ef9f1b21ad809345e8f4ab02bd43201f81db3696b34ca1e2aa1a7db28",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 14",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 14"
+        ],
+        "token": "c29203565a6c3309aba51821a7ca64ed77eb7560d1329fca2d1c131516f889e5",
+        "sourceTitle": "Actual document 14",
+        "documentMetadata": [
+          {
+            "id": "d14",
+            "title": "Text 14",
+            "role": "SUBMISSION"
+          }
+        ]
+      },
+      {
+        "source": {
+          "resource_id": "source:15",
+          "revision_id": "r1",
+          "digest": "e629fa6598d732768f7c726b4b621285f9c3b85303900aa912017db7617d8bdb"
+        },
+        "sourceContentDigest": "d18a937dcaef6c402b8bebc23c6da9dae89b2a80bab0eab4562d8be4fc50b714",
+        "sourceSchema": "document-review-source.v1",
+        "name": "Dataset 15",
+        "label": "Published synthetic text",
+        "periods": [
+          "2026-11"
+        ],
+        "documentTitles": [
+          "Text 15"
+        ],
+        "token": "12f54789fbd88dc550aabed6f2c1394c16e48e70cc0b585b4174308ac7eb45f1",
+        "sourceTitle": "Actual document 15",
+        "documentMetadata": [
+          {
+            "id": "d15",
+            "title": "Text 15",
+            "role": "SUBMISSION"
+          }
+        ]
+      }
+    ],
+    "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+    "state": "AS_SENT_METADATA_CURRENT_READ",
+    "protocol": "catalogue-multisource.v1",
+    "observationVersion": "catalogue-observation.v3-multisource",
+    "wireVersion": "conversation-understanding-wire.v6-multisource",
+    "adoption": "NOT_ADOPTED",
+    "executionStarted": false,
+    "dialogueDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "inputMessageId": "1",
+    "rootMessageId": "1"
+  },
+  "conversationRoute": {
+    "intent": "TASK",
+    "relation": "INDEPENDENT",
+    "candidateFrameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+    "candidateSuggestionState": "READ_VERIFIED_AT_OBSERVATION_PROPOSAL_ONLY",
+    "candidateSuggestions": [
+      {
+        "token": "f9786ac12028824242cf9120871d0d63f6367044bd8ded853d3e9c9d497b1144",
+        "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+        "state": "CURRENT_READ_VERIFIED",
+        "source": {
+          "resource_id": "source:0",
+          "revision_id": "r1",
+          "digest": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+        },
+        "sourceContentDigest": "9583c50b0a815f92d2b9511e68377f383743a73cdfbac84ede066b595d1a5138"
+      }
+    ],
+    "sourceDecision": {
+      "version": "catalogue-source-intent.v3-multisource-comparison",
+      "intent": "AUTO_USE_RELEVANT_UNIQUE",
+      "token": "f9786ac12028824242cf9120871d0d63f6367044bd8ded853d3e9c9d497b1144",
+      "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+      "dialogueDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "userMessageDigest": "9cc5484df65b96aa8d6b6efb080a6cf13b6ac88ca0afcd48251f50a8c93bf97c",
+      "evidence": [
+        {
+          "messageId": "user:1",
+          "text": "Check the notice for project Alpha."
+        }
+      ],
+      "relevance": "DIRECT_USER_GOAL_MATCH",
+      "metadataEvidence": [
+        {
+          "path": "name",
+          "valueDigest": "5b6935e41882da98a14befe27942c1879273d2fe9fc1817c4d9c9cd38ba1d7c8"
+        }
+      ],
+      "criticalUnknowns": [],
+      "selectionReason": "Model business inference over actual metadata",
+      "basis": "SYSTEM_INFERENCE_NOT_USER_CONFIRMATION",
+      "verifiedEvidence": [
+        {
+          "messageId": "user:1",
+          "text": "Check the notice for project Alpha.",
+          "start": 0,
+          "end": 35
+        }
+      ],
+      "evidenceState": "VERIFIED_LITERAL_USER_SPANS",
+      "verifiedMetadataEvidence": [
+        {
+          "path": "name",
+          "valueDigest": "5b6935e41882da98a14befe27942c1879273d2fe9fc1817c4d9c9cd38ba1d7c8"
+        }
+      ],
+      "relevanceBasis": "MODEL_INFERENCE_OVER_VERIFIED_INPUTS_NOT_SEMANTIC_PROOF",
+      "comparisonState": "ALL_SENT_CANDIDATES_COMPARED",
+      "verifiedComparisons": [
+        {
+          "token": "f9786ac12028824242cf9120871d0d63f6367044bd8ded853d3e9c9d497b1144",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "5b6935e41882da98a14befe27942c1879273d2fe9fc1817c4d9c9cd38ba1d7c8"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "5b6935e41882da98a14befe27942c1879273d2fe9fc1817c4d9c9cd38ba1d7c8"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "3f0e1d3e673577b12fa0a7db7529f26b113dff01e49bcee05eeace03693fad21",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "3daab116c8715b50b80bfd0a47fa1e0bd869b8b4dd599ba820c5dd735780a249"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "3daab116c8715b50b80bfd0a47fa1e0bd869b8b4dd599ba820c5dd735780a249"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "a83678e3bfa8793a02b4c880923b1ce820ef0dfeadccb13188dd78f7b4efbdde",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "5430bd3af042645ba78a4ca91492ca2eb65fa5bec83145a1b3d64c91f61713bb"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "5430bd3af042645ba78a4ca91492ca2eb65fa5bec83145a1b3d64c91f61713bb"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "2afc851bfef4d308096435d57bff873511eeef33dd257264b0d60c1645c13608",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "4ea09f3fe7ad3c1f36c5c96cbb163a7f6f41713cac806886bf8cb92c0cd09089"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "4ea09f3fe7ad3c1f36c5c96cbb163a7f6f41713cac806886bf8cb92c0cd09089"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "1848b7df4ae26ca6d8bf0295b9c1507991f81f9a50c67bb513ab1b9c0bbd6b3d",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "747e556d3b4aa4e5cce6c305c0b33bbc9e87bcdf02ae9a158a2191215b0e2992"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "747e556d3b4aa4e5cce6c305c0b33bbc9e87bcdf02ae9a158a2191215b0e2992"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "196ef0732118963182c828f251efcac2ea42d6cb3b46051a1b57a95ca538172c",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "4b5c853f46196f7bd87b5bdc8c8c4440479293a00e7898618fab7b507a80655c"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "4b5c853f46196f7bd87b5bdc8c8c4440479293a00e7898618fab7b507a80655c"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "6a76eeba6537d0c61f8730f6c25d3d16cc941fdf404eb29f30bc01f6fa16ed04",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "4b41417528a55711f5c5b87562c9878e42ca66b25a0491981af8aa1f280a9004"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "4b41417528a55711f5c5b87562c9878e42ca66b25a0491981af8aa1f280a9004"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "d735067456fa65d1dcc9486d0fef52f239fe5dda7f04807d66e25c1ea61f7b2f",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "6f1b4edf75af106b739d691e6f5fc85c8b78693a193987e5203102e076ae0b07"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "6f1b4edf75af106b739d691e6f5fc85c8b78693a193987e5203102e076ae0b07"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "7a2110a223b49825de33be958b6c5067eb537ae2348633ad194a9e046148a072",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "85c59058465e91fa767d2a2da0044e8be08ddf0a314f7ce90b4d36bf37642156"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "85c59058465e91fa767d2a2da0044e8be08ddf0a314f7ce90b4d36bf37642156"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "ea3d9343a95e1721bccd92a0a02a8479ff81bc40cdd935e3443915df43e9e26e",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "dad1922a879918a7f333d9432c1359b51cb86070acd9341e497aa3dd345da112"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "dad1922a879918a7f333d9432c1359b51cb86070acd9341e497aa3dd345da112"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "4082f48a3f660d356784742777a2041b2e05dd7cd9b2530ea6bbcb2a132d291e",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "b717b4f9d109d84471310bc8451d67c809eeaf0c9456d858b147dcc4f0a9307c"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "b717b4f9d109d84471310bc8451d67c809eeaf0c9456d858b147dcc4f0a9307c"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "f3794f164a24218e1ab1faa133b5b3fa15dda6d29eff5aa7c9d2bf52b6674780",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "88c7586e63de0c1d35bb37871d3b07a7baf5b4032433a376afc48c675f9b7892"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "88c7586e63de0c1d35bb37871d3b07a7baf5b4032433a376afc48c675f9b7892"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "c9f5d75ce8fbdc2d7de9189d967a332cca274142fa249d3face0c6bc1c324ece",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "ab9934b54774a40462910591ee64e9d4443dc0a1ac96aff35e568bd77e948dda"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "ab9934b54774a40462910591ee64e9d4443dc0a1ac96aff35e568bd77e948dda"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "c845f49cbf16f0454933d575e8b5e14ff47dcb406c594f45656b802c2dae0f66",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "621cded3500574253c0135ee2c8f9153c100430a87ca09b3f88c79d0f06a4eb2"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "621cded3500574253c0135ee2c8f9153c100430a87ca09b3f88c79d0f06a4eb2"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "c29203565a6c3309aba51821a7ca64ed77eb7560d1329fca2d1c131516f889e5",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "0bbae7d83e881c2466cb8478beb2901c2855d40eb7923820425aa7ecd684cc30"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "0bbae7d83e881c2466cb8478beb2901c2855d40eb7923820425aa7ecd684cc30"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        },
+        {
+          "token": "12f54789fbd88dc550aabed6f2c1394c16e48e70cc0b585b4174308ac7eb45f1",
+          "frameDigest": "d0a2620996471612a4dfda43f5a5a24341893ef90496ec58b5d7eceab48221bd",
+          "match": "NOT_MATCH",
+          "reason": "Model comparison only, not a semantic proof",
+          "userEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha."
+            }
+          ],
+          "metadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "9c647f800fa8119f06703533682e9cbda62ef7ae492f60c48d6cf9310c150f29"
+            }
+          ],
+          "verifiedEvidence": [
+            {
+              "messageId": "user:1",
+              "text": "Check the notice for project Alpha.",
+              "start": 0,
+              "end": 35
+            }
+          ],
+          "verifiedMetadataEvidence": [
+            {
+              "path": "name",
+              "valueDigest": "9c647f800fa8119f06703533682e9cbda62ef7ae492f60c48d6cf9310c150f29"
+            }
+          ],
+          "evidenceState": "VERIFIED_LITERAL_USER_SPANS"
+        }
+      ],
+      "autoEligibility": "VERIFIED_UNIQUE_MATCH_IN_COMPLETE_SCOPE",
+      "decisionDigest": "f9ed290abaef796a4d1ce5f7548a96f96f0ce9d244e4f850702eddbe7976c28e"
+    }
+  }
+}

@@ -37,6 +37,26 @@ def owned_file(path):
         return stream.read()
 
 
+MULTISOURCE_NATIVE_READER_SOURCES = (
+    "catalogue_multisource_protocol.py",
+    "catalogue_multisource_wire.py",
+    "catalogue_multisource_adapter.py",
+    "catalogue_multisource_provenance.py",
+    "catalogue_multisource_reader.py",
+    "catalogue_multisource_owner.py",
+    "catalogue_multisource_context.py",
+    "catalogue_multisource_composition.py",
+    "catalogue_multisource_recovery.py",
+    "catalogue_multisource_input.py",
+    "catalogue_multisource_restore.py",
+    "catalogue_multisource_history.py",
+    "catalogue_multisource_claim.py",
+    "catalogue_multisource_selection.py",
+    "catalogue_multisource_selection_composition.py",
+    "catalogue_multisource_runtime.py",
+)
+
+
 class StartupObservation:
     def __init__(self, configuration, assembly):
         from agent_console.prepared_native_skill import PreparedNativeSkillCaller
@@ -126,6 +146,52 @@ class StartupObservation:
                     Path(catalogue_business_work_reader.__file__).resolve(),
                 )
             )
+            catalogue_path = Path(os.environ["OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY"])
+            if (
+                json.loads(owned_file(catalogue_path)).get("schemaVersion")
+                == "f3-catalogue-multisource-admission.v1"
+            ):
+                # The exact private v6 reader is a new cold dependency closure;
+                # legacy v5 manifests retain their original required source set.
+                critical.extend(
+                    Path(catalogue_dialogue_runtime.__file__).resolve().with_name(name)
+                    for name in MULTISOURCE_NATIVE_READER_SOURCES
+                )
+        loop_path = os.environ.get("NATIVE_LOOP_RUNTIME_FILE")
+        subject_budget_pin = None
+        if loop_path:
+            loop_document = json.loads(owned_file(loop_path))
+            if "subjectBudgetPolicy" in loop_document:
+                from agent_console import provider_budget_subject_basis
+                from agent_console.model_policy_approval import PinnedFile
+
+                require(
+                    cfg["principalId"].startswith("human:")
+                    and not os.environ.get("NATIVE_BOUND_SERVICE_EXECUTION_POLICY")
+                )
+                subject_budget_pin = PinnedFile.model_validate(
+                    loop_document["subjectBudgetPolicy"]
+                )
+                require(
+                    hashlib.sha256(owned_file(subject_budget_pin.path)).hexdigest()
+                    == subject_budget_pin.sha256
+                )
+                subject_budget_pin.read()
+                critical.extend(
+                    Path(provider_budget_subject_basis.__file__)
+                    .resolve()
+                    .with_name(name)
+                    for name in (
+                        "provider_budget_subject_basis.py",
+                        "provider_budget_context_adoption.py",
+                        "provider_budget_extension.py",
+                        "test_subject_identity.py",
+                        "test_subject_owned_policy.py",
+                        "native_loop_runtime.py",
+                        "plan_suggestion_runtime.py",
+                        "task_delegation.py",
+                    )
+                )
         require(all(str(p) in self.files for p in critical))
         require(isinstance(cfg["policyFiles"], dict) and cfg["policyFiles"])
         policies = {}
@@ -159,6 +225,15 @@ class StartupObservation:
                 )
                 self.files[runtime_path] = runtime_digest
                 policies[env]["modelRuntimeDigest"] = runtime_digest
+                if subject_budget_pin is not None:
+                    require(
+                        loop.get("subjectBudgetPolicy")
+                        == subject_budget_pin.model_dump(mode="json")
+                    )
+                    self.files[str(subject_budget_pin.path)] = subject_budget_pin.sha256
+                    policies[env]["subjectBudgetPolicy"] = (
+                        subject_budget_pin.model_dump(mode="json")
+                    )
         require("NATIVE_DISPATCH_AUTHORITY_CONFIGURATION" in policies)
         if "OWNED_BUSINESS_CATALOGUE_CONTEXT_POLICY" in policies:
             require(

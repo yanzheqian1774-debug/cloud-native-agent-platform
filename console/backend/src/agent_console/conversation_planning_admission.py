@@ -167,6 +167,17 @@ class ConversationPlanningAdmission:
         identity, expires = successor(
             self, service, c, context, source, saved_request, record["target"], expires
         )
+        from .test_subject_experience import subject_context_fields
+
+        subject_fields = subject_context_fields(service, c, context, self.experience)
+        if subject_fields:
+            if subject_fields["authorization_digest"] != source["record"].get(
+                "authorization_digest"
+            ):
+                raise AuthorityError("SUBJECT_EXPERIENCE_BASIS_CHANGED")
+            subject_fields = {
+                k: v for k, v in subject_fields.items() if k != "authorization_digest"
+            }
         payload = dict(
             task_id="F3-CONVERSATION-EXPERIENCE",
             phase="planning",
@@ -205,6 +216,7 @@ class ConversationPlanningAdmission:
                 if source["record"].get("budget_allowance_id")
                 else {}
             ),
+            **subject_fields,
         )
         c.execute(
             "INSERT INTO authorization_admin.context_call_requests "

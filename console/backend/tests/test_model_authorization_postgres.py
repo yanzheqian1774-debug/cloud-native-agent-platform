@@ -188,6 +188,7 @@ def activate_authority(
     static_grant: ExactGrant,
     *,
     now: datetime,
+    principal_id: str = "human:alice",
 ) -> tuple[StaticAuthorityGeneration, TrustedRequestContext]:
     generation = StaticAuthorityGeneration(
         1,
@@ -198,7 +199,7 @@ def activate_authority(
             CredentialConfiguration(
                 CredentialId("credential-browser-alice"),
                 "7" * 64,
-                "human:alice",
+                principal_id,
                 scope,
                 now + timedelta(days=1),
                 GrantSource.BROWSER_BOOTSTRAP,
@@ -207,7 +208,7 @@ def activate_authority(
             CredentialConfiguration(
                 CredentialId("credential-service-alice"),
                 "8" * 64,
-                "human:alice",
+                principal_id,
                 scope,
                 now + timedelta(days=1),
                 GrantSource.SERVICE_ONLY,
@@ -226,7 +227,7 @@ def activate_authority(
         now=now,
     )
     principal = VerifiedPrincipal(
-        "human:alice",
+        principal_id,
         scope,
         CredentialId("credential-browser-alice"),
         now + timedelta(days=1),
@@ -246,7 +247,7 @@ def activate_authority(
         "9" * 64,
     )
     return generation, TrustedRequestContext(
-        "human:alice",
+        principal_id,
         scope,
         "session-alice",
         AuthenticationSource.BROWSER_SESSION,

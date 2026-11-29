@@ -13,7 +13,8 @@ export function ConversationCatalogue({response,source,scope,selectionContext,on
  const route=response&&typeof response==='object'&&'conversationRoute'in response?response.conversationRoute:undefined;
  const frame=route&&typeof route==='object'&&'candidateFrameDigest'in route&&typeof route.candidateFrameDigest==='string'&&/^[a-f0-9]{64}$/.test(route.candidateFrameDigest)?route.candidateFrameDigest:undefined;
  const hasObservation=!!response&&typeof response==='object'&&'catalogueObservation'in response;
- const lookup=Boolean(!hasObservation&&frame&&draft&&scope),key=JSON.stringify([scope,draft,frame,attempt]),loading=lookup&&observed?.key!==key;
+ const directAnswer=!!response&&typeof response==='object'&&'resultKind'in response&&response.resultKind==='DIRECT_ANSWER';
+ const lookup=Boolean(!directAnswer&&!hasObservation&&frame&&draft&&scope),key=JSON.stringify([scope,draft,frame,attempt]),loading=lookup&&observed?.key!==key;
  useEffect(()=>{
   if(!lookup||!draft||!scope)return;
   let live=true;const controller=new AbortController();

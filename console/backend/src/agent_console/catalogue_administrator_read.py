@@ -20,7 +20,17 @@ def _record(value):
     """Pure original-record validation; grants are exclusively the viewer's."""
     data = (value.conversation_context or {}).get(KEY)
     require(isinstance(data, dict), "CATALOGUE_PROVENANCE_UNAVAILABLE")
-    if data.get("version") == "catalogue-invocation-provenance.v2-dialogue":
+    multisource = (
+        data.get("version") == "catalogue-invocation-provenance.v3-multisource"
+    )
+    if multisource:
+        from .catalogue_multisource_provenance import validate_record
+
+        proof = validate_record(data, value)
+        inputs = [*proof["priorInputs"], *data["candidates"]]
+        require(value.input_source is None, "MULTISOURCE_PROVENANCE_INVALID")
+        limit = 48
+    elif data.get("version") == "catalogue-invocation-provenance.v2-dialogue":
         from .catalogue_dialogue_provenance import validate_record
 
         proof = validate_record(data, value)
@@ -67,7 +77,7 @@ def _record(value):
         limit = 9
     require(
         isinstance(data["candidates"], list)
-        and len(data["candidates"]) <= 8
+        and len(data["candidates"]) <= (16 if multisource else 8)
         and data["dependenciesDigest"] == dependency_digest(data["candidates"]),
         "CATALOGUE_PROVENANCE_UNAVAILABLE",
     )
@@ -84,6 +94,7 @@ def _record(value):
             x["source"]["revision_id"],
             x["source"]["digest"],
             x["sourceContentDigest"],
+            *((x["sourceSchema"],) if multisource else ()),
         ): x
         for x in inputs
     }
@@ -96,7 +107,12 @@ def _frame(data, proof, read):
     from .conversation_capability import describe
     from .conversation_catalogue_input import project, validate_frame
 
-    if proof is not None:
+    multisource = (
+        data.get("version") == "catalogue-invocation-provenance.v3-multisource"
+    )
+    if multisource:
+        from .catalogue_multisource_protocol import project, validate_frame
+    elif proof is not None:
         from .catalogue_dialogue_protocol import project, validate_frame
 
     items = []
@@ -131,11 +147,23 @@ def _frame(data, proof, read):
                 ]
         items.append(item)
     shape = NS(
-        maximum_candidates=8,
-        maximum_frame_bytes=12000,
+        maximum_candidates=16 if multisource else 8,
+        maximum_frame_bytes=24000 if multisource else 12000,
         policy_digest=data["purposePolicyDigest"],
     )
-    kwargs = {"complete": data["complete"]} if proof is not None else {}
+    kwargs = (
+        dict(
+            scan_complete=data["complete"],
+            authority_state=data["authorityState"],
+            scope_basis=data["scopeBasis"],
+            enumeration_coverage=data["enumerationCoverage"],
+            truncation_reasons=data["truncationReasons"],
+        )
+        if multisource
+        else {"complete": data["complete"]}
+        if proof is not None
+        else {}
+    )
     frame = project(items, data["binding"], shape, status=data["status"], **kwargs)
     frame["truncated"] = data["truncated"]
     frame["frameDigest"] = digest(
@@ -364,7 +392,11 @@ def read_original(port, viewer, invocation):
                         proof["prior"]["invocationId"]
                     ]
                     inherited = (
-                        (prior.conversation_context or {}).get(DIALOGUE_KEY) or {}
+                        (prior.conversation_context or {}).get(
+                            "catalogueMultisourceContext"
+                        )
+                        or (prior.conversation_context or {}).get(DIALOGUE_KEY)
+                        or {}
                     ).get("priorDrafts", [])
                     require(
                         [*inherited, proof["prior"]] == proof["priorDrafts"]
@@ -406,6 +438,15 @@ def read_original(port, viewer, invocation):
         from .catalogue_derived_read import public_frame
 
         result = public_frame(frame)
+        if frame["kind"] == "SERVER_AUTHORIZED_SOURCE_CANDIDATES_V3_MULTISOURCE":
+            from .catalogue_multisource_history import public_frame as multisource_frame
+
+            return multisource_frame(
+                NS(
+                    frame=frame,
+                    dialogue=invocation.conversation_context[KEY]["dialogue"],
+                )
+            )
         if frame["kind"] == "SERVER_AUTHORIZED_SOURCE_CANDIDATES_V2_DIALOGUE":
             proof = invocation.conversation_context[KEY]["dialogue"]
             result.update(

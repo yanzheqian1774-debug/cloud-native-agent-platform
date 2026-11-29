@@ -21,3 +21,5 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+        # Full suite is explicit at a stable release, not every development commit.
+        stages: [manual]

@@ -19,11 +19,35 @@ DIALOGUE_REVISION = "v5-catalogue-dialogue"
 
 
 def model_evidence(value):
+    if value.snapshot and value.snapshot.adapter_revision == "v6-catalogue-multisource":
+        return (
+            "AS_SENT_MULTISOURCE_COMPARISON_AND_CANONICAL_DIALOGUE_NOT_NEW_SOURCE_BODY"
+        )
     return (
         "AS_SENT_CATALOGUE_AND_CANONICAL_DIALOGUE_NOT_NEW_SOURCE_BODY"
         if value.snapshot and value.snapshot.adapter_revision == DIALOGUE_REVISION
         else "AS_SENT_CATALOGUE_METADATA_NOT_SOURCE_BODY"
     )
+
+
+def supports_revision(selection, revision, admission=None):
+    if revision in {REVISION, DIALOGUE_REVISION}:
+        return True
+    if revision == "v6-catalogue-multisource":
+        if selection is None:
+            from .catalogue_multisource_runtime import MultisourceReaderSpec
+
+            if isinstance(admission, MultisourceReaderSpec):
+                admission.check()
+                return True
+            return False
+        from .catalogue_multisource_input import MultisourceMetadataPort
+        from .catalogue_multisource_selection import MultisourceSourceSelection
+
+        return isinstance(selection, MultisourceSourceSelection) and isinstance(
+            selection.port, MultisourceMetadataPort
+        )
+    return False
 
 
 def receipt(value, command, candidate, binding, goal, previous):
@@ -80,13 +104,16 @@ def validate_journal(value, command, goal, journal):
 class CatalogueSourceSelection:
     """Explicit opt-in owner; constructor performs no writes or registration."""
 
+    versions = frozenset({VERSION, INFERENCE_VERSION})
+    inference_version = INFERENCE_VERSION
+
     def __init__(self, port, actions):
         self.port, self.actions = port, actions
         self.service, self.records = port.service, port.access.records
 
     def _value(self, ctx, conversation, message, command):
         require(
-            command["version"] in {VERSION, INFERENCE_VERSION},
+            command["version"] in self.versions,
             "CATALOGUE_SELECTION_VERSION",
         )
         value = self.service.read(ctx, command["invocationId"]).invocation
@@ -132,7 +159,7 @@ class CatalogueSourceSelection:
                 and (value.conversation_route or {}).get("intent") == "TASK",
                 "DIALOGUE_ORIGINAL_GOAL_CHANGED",
             )
-        if command["version"] == INFERENCE_VERSION:
+        if command["version"] == self.inference_version:
             self._inference(value, binding, command)
         return value, binding, matches[0]
 
@@ -183,7 +210,7 @@ class CatalogueSourceSelection:
             r = row["facts"].get("catalogueSelection")
             require(
                 isinstance(r, dict)
-                and r.get("version") in {VERSION, INFERENCE_VERSION}
+                and r.get("version") in self.versions
                 and r.get("actor") == ctx.principal_id
                 and r.get("conversation") == conversation,
                 "CATALOGUE_SELECTION_CHANGED",
@@ -258,7 +285,7 @@ class CatalogueSourceSelection:
                         getattr(binding, "dialogue", {}).get("selection") == previous,
                         "DIALOGUE_PREVIOUS_SELECTION_CHANGED",
                     )
-            if command["version"] == INFERENCE_VERSION:
+            if command["version"] == self.inference_version:
                 business = getattr(self, "business_owner", None)
                 require(
                     business is not None, "DIALOGUE_AUTOMATIC_SELECTION_UNAVAILABLE"
@@ -303,7 +330,7 @@ class CatalogueSourceSelection:
                 goal,
                 command["expectedPreviousSelectionDigest"],
             )
-            if command["version"] == INFERENCE_VERSION:
+            if command["version"] == self.inference_version:
                 r.update(
                     basis="SYSTEM_INFERENCE_NOT_USER_CONFIRMATION",
                     sourceDecisionDigest=command["sourceDecisionDigest"],
@@ -377,6 +404,15 @@ def stored_selection(c, ctx, value, selection):
     """Verify the actual append-only fact, not a browser-authored journal object."""
     require(isinstance(selection, dict), "CATALOGUE_SELECTION_REQUIRED")
     r = selection.get("receipt")
+    if isinstance(r, dict) and r.get("version") in {
+        "catalogue-source-selection.v3-multisource",
+        "catalogue-source-selection.v3-multisource-inference",
+    }:
+        from .catalogue_multisource_selection import (
+            stored_selection as multisource_selection,
+        )
+
+        return multisource_selection(c, ctx, value, selection)
     require(
         isinstance(r, dict) and digest(r) == selection.get("recordDigest"),
         "CATALOGUE_SELECTION_CHANGED",

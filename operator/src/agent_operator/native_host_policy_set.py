@@ -30,13 +30,47 @@ class DiscoveryLeaf:
     discovery: object
 
 
+V1 = "native-exact-host-policy-set.v1"
+V2 = "native-exact-host-policy-set.v2-test-subjects"
+
+
+def validate_leaf_identities(leaves, version):
+    if version == V1:
+        if len(leaves) != 2 or {leaf.kind for leaf in leaves} != set(LeafKind):
+            raise ValueError("HOST_POLICY_SET_TWO_TYPED_LEAVES_REQUIRED")
+        return
+    if version != V2:
+        raise ValueError("HOST_POLICY_SET_VERSION_INVALID")
+    from agent_console.test_subject_identity import DOMAIN, NAMESPACE, TEST_SUBJECTS
+
+    humans = [
+        tuple(x.discovery.scope) for x in leaves if x.kind == LeafKind.HUMAN_OWNED
+    ]
+    services = [x for x in leaves if x.kind == LeafKind.BOUND_SERVICE]
+    expected = {(NAMESPACE, DOMAIN, principal) for principal in TEST_SUBJECTS}
+    if (
+        len(leaves) != 4
+        or len(humans) != 3
+        or set(humans) != expected
+        or len(services) != 1
+    ):
+        raise ValueError("HOST_POLICY_SET_EXACT_THREE_SUBJECTS_REQUIRED")
+    scope = tuple(services[0].discovery.scope)
+    if (
+        len(scope) != 3
+        or scope[:2] != (NAMESPACE, DOMAIN)
+        or not scope[2].startswith("service:")
+    ):
+        raise ValueError("HOST_POLICY_SET_SERVICE_SCOPE_INVALID")
+
+
 class PolicySetDiscovery:
     """DI adapter; not an enabled CLI or an alternative admission owner."""
 
-    def __init__(self, leaves):
+    def __init__(self, leaves, *, version=V1):
         leaves = tuple(leaves)
-        if len(leaves) != 2 or {leaf.kind for leaf in leaves} != set(LeafKind):
-            raise ValueError("HOST_POLICY_SET_TWO_TYPED_LEAVES_REQUIRED")
+        validate_leaf_identities(leaves, version)
+        self.version = version
         scopes = [tuple(leaf.discovery.scope) for leaf in leaves]
         if len(set(scopes)) != len(scopes):
             raise ValueError("HOST_POLICY_SET_AMBIGUOUS_SCOPE")
@@ -93,7 +127,7 @@ class PolicySetDiscovery:
         self._offset = (self._offset + 1) % len(self.leaves)
         pages, errors = [], []
         for index, leaf in enumerate(ordered):
-            count = limit // 2 + (index < limit % 2)
+            count = limit // len(ordered) + (index < limit % len(ordered))
             if not count:
                 pages.append([])
                 continue

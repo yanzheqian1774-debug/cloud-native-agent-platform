@@ -1,10 +1,10 @@
 import {useEffect,useEffectEvent,useLayoutEffect,useRef,useState} from 'react';
 import {readWorkbenchSession,type WorkbenchSession} from '../api/businessWorkspace';
 import {readConversationJournal,saveConversationJournal,canContinueCurrentWork,type GoalReference} from '../api/conversationGoals';
-import {parseSelectionCommand,readCatalogueSelection,selectCatalogueSource,validateSelectionReceipt,journalCarriesSelection,selectionCommandFromRecord,selectionVersion,inferenceSelectionVersion,sameSelectionRecord,type CatalogueSelectionCommand} from '../api/catalogueSourceSelection';
+import {parseSelectionCommand,readCatalogueSelection,selectCatalogueSource,validateSelectionReceipt,journalCarriesSelection,selectionCommandFromRecord,selectionVersion,inferenceSelectionVersion,multisourceSelectionVersion,multisourceInferenceSelectionVersion,sameSelectionRecord,type CatalogueSelectionCommand} from '../api/catalogueSourceSelection';
 import {conversationScope} from './conversationViewState';
 import {saveViewString} from './workViewState';
-import type {CatalogueCandidate,CatalogueView} from './conversationCatalogueProjection';
+import {catalogueSelectionVersionSupported,type CatalogueCandidate,type CatalogueView} from './conversationCatalogueProjection';
 export type CatalogueSelectionContext={enabled:boolean;inferenceEnabled?:boolean;currentSelection?:{recordDigest:string;receipt:Record<string,unknown>};eligible:boolean;journalInvocationVersion:number;chat:string;message:string;goal:GoalReference|null;session:WorkbenchSession;onContinued:()=>Promise<void>};
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 export function useCatalogueSelection(context:CatalogueSelectionContext|undefined,view:CatalogueView|null,result:unknown){
@@ -28,14 +28,15 @@ export function useCatalogueSelection(context:CatalogueSelectionContext|undefine
   }catch{if(live)setReadSelection({key:selectionKey,token:null,verified:false})}})();return()=>{live=false};
  },[selectionKey,context?.enabled,context?.currentSelection,context?.session,context?.chat,view]);
 
- const ready=Boolean(context?.enabled&&context.eligible&&(!context.currentSelection||readSelection?.key===selectionKey&&readSelection.verified)&&view?.state==='AVAILABLE'&&view.frameDigest&&object(result)&&result.state==='SUCCEEDED'&&result.resultKind==='DRAFT_READY'&&result.problemId==null&&result.inputSource==null&&typeof result.invocationId==='string'&&Number.isSafeInteger(result.aggregateVersion)&&result.aggregateVersion===context.journalInvocationVersion&&object(result.draft)&&typeof result.draft.title==='string'&&Boolean(result.draft.title.trim())&&typeof result.draft.description==='string'&&Boolean(result.draft.description.trim()));
+ const protocolWritable=catalogueSelectionVersionSupported(view?.protocol,context?.enabled);
+ const ready=Boolean(protocolWritable&&context?.enabled&&context.eligible&&(!context.currentSelection||readSelection?.key===selectionKey&&readSelection.verified)&&view?.state==='AVAILABLE'&&view.frameDigest&&object(result)&&result.state==='SUCCEEDED'&&result.resultKind==='DRAFT_READY'&&result.problemId==null&&result.inputSource==null&&typeof result.invocationId==='string'&&Number.isSafeInteger(result.aggregateVersion)&&result.aggregateVersion===context.journalInvocationVersion&&object(result.draft)&&typeof result.draft.title==='string'&&Boolean(result.draft.title.trim())&&typeof result.draft.description==='string'&&Boolean(result.draft.description.trim()));
  const scope=context?conversationScope(context.session):'',storage=context?'catalogue-selection:'+JSON.stringify([context.session.principal,context.chat,context.message,context.goal?.goalId??null,view?.frameDigest]):'';
  const activeKey=JSON.stringify([scope,context?.chat,context?.message,context?.goal?.goalId,context?.goal?.goalDigest,context?.enabled,context?.eligible,view?.frameDigest,object(result)?[result.invocationId,result.aggregateVersion,result.state,result.resultKind,result.problemId]:null]),currentKey=useRef(activeKey);useLayoutEffect(()=>{currentKey.current=activeKey},[activeKey]);
  function rawPending(){if(!storage)return '';try{return sessionStorage.getItem('work-view.v1:'+storage+':pending')??''}catch{return '!UNREADABLE_PENDING_STORE!'}}
  function pending(){try{const raw=rawPending();return raw&&raw.length<4000?parseSelectionCommand(JSON.parse(raw)):null}catch{return null}}
  function store(value:CatalogueSelectionCommand|null){saveViewString(storage,'pending',value?JSON.stringify(value):'')}
  async function choose(candidate:CatalogueCandidate,recover=false,inferred=false){
-  if((!ready&&!(recover&&pending()))||!context||!view?.frameDigest||!object(result)||flight.current)return;
+  if(!protocolWritable||(!ready&&!(recover&&pending()))||!context||!view?.frameDigest||!object(result)||flight.current)return;
   const activeContext=context,activeScope=scope,capturedKey=activeKey;flight.current=true;setBusy(true);setNotice('正在核对这份资料与原问题的接续记录。');
   const live=()=>alive.current&&currentKey.current===capturedKey;
   const verify=async()=>{const session=await readWorkbenchSession();if(!live()||conversationScope(session)!==activeScope)throw Error('CATALOGUE_SELECTION_IDENTITY_CHANGED');return session};
@@ -51,7 +52,7 @@ export function useCatalogueSelection(context:CatalogueSelectionContext|undefine
     const journal=await readConversationJournal<Record<string,unknown>>(context.chat,context.goal);await verify();if(!canContinueCurrentWork(journal.currentWork,session.principal.principalId))throw Error('CONVERSATION_CURRENT_WORK_READ_ONLY');const state=journal.state,draft=state?.draft,previous=state?.catalogueSelection;
     if(!state||!object(draft)||draft.invocationId!==result.invocationId||!['UNDERSTAND','CLARIFY','CREATE'].includes(String(state.phase))||['pending','error','problem','planning','run','execution'].some(k=>Boolean(state[k]))||!Number.isSafeInteger(journal.version))throw Error('CATALOGUE_SELECTION_CURRENT_WORK_CHANGED');
     if(inferred&&(!context.inferenceEnabled||view.autoSelection?.token!==candidate.token))throw Error('CATALOGUE_INFERENCE_UNAVAILABLE');
-    command={...(inferred?{basis:'SYSTEM_INFERENCE_NOT_USER_CONFIRMATION' as const,sourceDecisionDigest:view.autoSelection!.sourceDecisionDigest}:{}),version:inferred?inferenceSelectionVersion:selectionVersion,requestKey:'catalogue:'+crypto.randomUUID(),invocationId:String(result.invocationId),expectedInvocationVersion:Number(result.aggregateVersion),frameDigest:view.frameDigest,candidateToken:candidate.token,expectedJournalVersion:journal.version,expectedGoalId:context.goal?.goalId??null,expectedPreviousSelectionDigest:object(previous)&&typeof previous.recordDigest==='string'?previous.recordDigest:null};
+    command={...(inferred?{basis:'SYSTEM_INFERENCE_NOT_USER_CONFIRMATION' as const,sourceDecisionDigest:view.autoSelection!.sourceDecisionDigest}:{}),version:view.protocol==='catalogue-multisource.v1'?(inferred?multisourceInferenceSelectionVersion:multisourceSelectionVersion):(inferred?inferenceSelectionVersion:selectionVersion),requestKey:'catalogue:'+crypto.randomUUID(),invocationId:String(result.invocationId),expectedInvocationVersion:Number(result.aggregateVersion),frameDigest:view.frameDigest,candidateToken:candidate.token,expectedJournalVersion:journal.version,expectedGoalId:context.goal?.goalId??null,expectedPreviousSelectionDigest:object(previous)&&typeof previous.recordDigest==='string'?previous.recordDigest:null};
     if(!parseSelectionCommand(command))throw Error('CATALOGUE_SELECTION_COMMAND_INVALID');store(command);if(JSON.stringify(pending())!==JSON.stringify(command))throw Error('CATALOGUE_SELECTION_RECOVERY_NOT_PERSISTED');
    }
    let value:unknown;

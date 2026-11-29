@@ -23,7 +23,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_openai_responses_draft_adapter import _real_runtime_document
 from test_plan_suggestion_v2 import sample
-from test_workbench_bootstrap import runtime_file
+from test_workbench_bootstrap import (
+    CompositionAuthenticator,
+    CompositionSessions,
+    EmptyAccountGeneration,
+    runtime_file,
+)
 
 
 class Store:
@@ -223,10 +228,13 @@ def formal(tmp_path, monkeypatch):
             )
 
     monkeypatch.setattr(boot, "ModelUseAuthorizationAdapter", ModelAuthority)
+    account_repository = object()
     foundation = NS(
         generation_controller=NS(),
-        repository=NS(),
-        sessions=NS(),
+        repository=account_repository,
+        sessions=CompositionSessions(
+            account_repository, CompositionAuthenticator(EmptyAccountGeneration())
+        ),
         grants=NS(
             authorization=Authority(),
             clock=lambda: None,

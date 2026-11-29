@@ -941,6 +941,10 @@ def guard_budget(connection, budget, invocation, quote):
     """Atomic admission in the original budget transaction; unknowns stay held."""
     from .context_call_admission import guard
     from .planning_call_admission import guard as planning_guard
+    from .provider_budget_subject_basis import native_subject_binding
+
+    if native_subject_binding(connection, budget, invocation, quote) is not None:
+        return False  # Same original ledger/caps; exact Human Native owner.
 
     service = getattr(budget, "service_planning_admission", None)
     if service is not None and service.guard(connection, budget, invocation, quote):

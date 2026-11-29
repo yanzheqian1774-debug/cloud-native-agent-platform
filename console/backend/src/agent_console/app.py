@@ -1970,6 +1970,7 @@ def _configure_workbench() -> None:
     planning_path = os.environ.get("PLANNING_RUNTIME_FILE", "")
     prepared_knowledge_pool = None
     fixed_question_owner = None
+    dialogue_binding = None
     try:
         dialogue_configuration = dialogue_paths(os.environ)
         dialogue_binding = None
@@ -2044,15 +2045,44 @@ def _configure_workbench() -> None:
         if dialogue_configuration is not None:
             if _structured_understanding_composition is None:
                 raise ValueError("DIALOGUE_REQUIRES_RETAINED_STRUCTURED")
+            import json as _catalogue_json
+
+            _is_multisource = (
+                _catalogue_json.loads(dialogue_configuration[0].read_text())
+                .get("adapter", {})
+                .get("revision")
+                == "v6-catalogue-multisource"
+            )
             _catalogue_dialogue_composition = build_draft_assistance_composition(
                 database_url=os.environ.get("EXECUTION_DATABASE_URL", ""),
                 runtime_configuration_path=dialogue_configuration[0],
                 migrations_path=_MIGRATIONS,
-                catalogue_dialogue=True,
+                catalogue_dialogue=not _is_multisource,
+                catalogue_multisource=_is_multisource,
             )
-            dialogue_binding = CatalogueDialogueComposition(
-                _catalogue_dialogue_composition.service, dialogue_configuration[1]
-            )
+            if _is_multisource:
+                from agent_console.catalogue_multisource_runtime import build_binding
+
+                dialogue_binding = build_binding(
+                    _catalogue_dialogue_composition.service,
+                    dialogue_configuration[1],
+                    database_url=os.environ.get("EXECUTION_DATABASE_URL", ""),
+                    migrations_path=_MIGRATIONS,
+                    subject_templates={
+                        "ROOT": _draft_assistance_composition.service,
+                        "RELATION": _conversation_routing_composition.service,
+                        "ADOPTION": _understanding_adoption_composition.service,
+                        "SOURCE_ADOPTION": (
+                            _understanding_source_adoption_composition.service
+                        ),
+                        "TYPED_ANSWER": _typed_question_answer_composition.service,
+                        "STRUCTURED": _structured_understanding_composition.service,
+                    },
+                )
+            else:
+                dialogue_binding = CatalogueDialogueComposition(
+                    _catalogue_dialogue_composition.service, dialogue_configuration[1]
+                )
         prepared_coordinator = None
         prepared_resource_services = None
         if os.environ.get("PREPARED_EXECUTION_ENABLED") == "true":
@@ -2195,6 +2225,7 @@ def _configure_workbench() -> None:
                 if _catalogue_dialogue_composition is not None
                 else ()
             )
+            + ((dialogue_binding,) if getattr(dialogue_binding, "close", None) else ())
             + ((planning_runtime,) if planning_runtime is not None else ())
             + ((fixed_question_owner,) if fixed_question_owner is not None else ())
             + ((prepared_knowledge_pool,) if prepared_knowledge_pool else ()),
@@ -2207,6 +2238,7 @@ def _configure_workbench() -> None:
                 fixed_question_owner,
                 prepared_knowledge_pool,
                 planning_runtime,
+                dialogue_binding if getattr(dialogue_binding, "close", None) else None,
                 _catalogue_dialogue_composition,
                 _structured_understanding_composition,
                 _typed_question_answer_composition,

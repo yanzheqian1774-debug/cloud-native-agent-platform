@@ -4,7 +4,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 from agent_console import conversation_sources as module
-from agent_console import planning_candidates
 from agent_console.authority_contracts import AuthorityError
 from agent_console.plan_suggestion_domain import ExactReference
 from test_native_document_tools import SOURCE
@@ -69,7 +68,12 @@ def readable_source(monkeypatch):
         services=None,
     )
     monkeypatch.setattr(module, "identities", identities)
-    monkeypatch.setattr(planning_candidates, "read_published", read)
+
+    def read_owned(connection, scope, work, kind, ref):
+        assert work is None
+        return read(connection, scope, kind, ref)
+
+    monkeypatch.setattr(module, "read_owned_published", read_owned)
     return NS(
         automation=automation,
         call=call,

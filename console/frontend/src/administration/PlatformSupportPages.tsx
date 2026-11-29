@@ -1,3 +1,4 @@
+import {AccountMaintenancePanel} from "./AccountMaintenancePanel";
 import {useEffect,useMemo,useState} from "react";
 import {Link} from "react-router-dom";
 import {listProductResources,type ProductResource} from "../api/productAssembly";
@@ -26,5 +27,5 @@ export const SecurityCenterPage=()=> <StaticPage config={C.security}/>;
 export const OperationsCenterPage=()=> <StaticPage config={C.operations}/>;
 export const ModelCenterPage=()=> <StaticPage config={C.models}/>;
 export const UsageCenterPage=()=> <StaticPage config={C.usage}/>;
-export const SettingsPage=()=> <StaticPage config={C.settings}/>;
+export const SettingsPage=()=> <><AccountMaintenancePanel/><StaticPage config={{...C.settings,title:"其他系统设置",purpose:"组织、SSO、集成与备份配置尚未连接。此区域不提供写入。",features:C.settings.features.map(([name,detail,status])=>[name,name==="身份与组织"?"组织和SSO配置入口尚未连接。":detail,status])}}/></>;
 export const HelpCenterPage=()=> <StaticPage config={C.help}/>;

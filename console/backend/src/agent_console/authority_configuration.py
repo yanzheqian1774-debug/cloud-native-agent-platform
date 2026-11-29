@@ -480,6 +480,9 @@ class StaticAuthorityLoader:
                 "reviewer324": "human:demo323-approver",
                 "devadmin": "human:development-admin",
             }
+            expected["account-maintenance-acceptance"] = (
+                "human:account-maintenance-acceptance"
+            )
             source = next(
                 (
                     c

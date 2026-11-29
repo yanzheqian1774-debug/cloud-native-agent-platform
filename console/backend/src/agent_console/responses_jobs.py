@@ -16,7 +16,12 @@ class DraftResponsesJob:
     def run(self, progress):
         from .openai_responses_draft_adapter import OpenAIResponsesDraftTransport
 
-        if self.profile.adapter_revision == "v5-catalogue-dialogue":
+        if self.profile.adapter_revision == "v6-catalogue-multisource":
+            from .catalogue_multisource_adapter import MultisourceUnderstandingTransport
+
+            transport = MultisourceUnderstandingTransport(self.configuration)
+            transport.worker_child = True
+        elif self.profile.adapter_revision == "v5-catalogue-dialogue":
             from .catalogue_dialogue_adapter import DialogueUnderstandingTransport
 
             transport = DialogueUnderstandingTransport(self.configuration)
@@ -32,6 +37,7 @@ class DraftResponsesJob:
         if self.profile.adapter_revision in {
             "v5-catalogue-understanding",
             "v5-catalogue-dialogue",
+            "v6-catalogue-multisource",
         }:
             transport.progress = lambda value: progress(
                 {k: v for k, v in value.items() if k != "preview"}

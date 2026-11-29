@@ -551,3 +551,24 @@ def test_case_lineage_rejects_mixed_executors_and_borrowed_boundary(repository, 
             validate_approved_preparation(c, mixed)
         with pytest.raises(ExecutionPreparationError, match="SUCCESSOR_REQUIRED"):
             validate_approved_preparation(c, borrowed)
+
+
+def record_synthetic_native_unknown(repository, claim, command, reason, observed_at):
+    """Record a real synthetic UNKNOWN through the approved test boundary."""
+    from agent_core.execution_contract import (
+        NativeTerminalKind,
+        NativeTerminalObservation,
+    )
+
+    return repository.record_uncertain(
+        claim,
+        NativeTerminalObservation(
+            command.command_id,
+            NativeTerminalKind.UNKNOWN,
+            "budget-test-task",
+            "synthetic-no-kubernetes",
+            None,
+            reason,
+            observed_at,
+        ),
+    )

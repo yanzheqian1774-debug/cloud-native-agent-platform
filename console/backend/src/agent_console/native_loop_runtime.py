@@ -69,6 +69,7 @@ class NativeLoopRuntime:
         durable_wait_path=None,
         skill_repository=None,
         environment=None,
+        subject_grant_service=None,
     ):
         self.authorize_current = authorize_current
         self.config = json.loads(Path(path).read_text())
@@ -121,6 +122,41 @@ class NativeLoopRuntime:
         # This reuses transport/binding/budget construction, NOT the planning
         # invocation service. All invocations below are NATIVE_TASK_DECISION.
         self.dependencies = self.model.dependencies
+        self.subject_budget_enabled = "subjectBudgetPolicy" in self.config
+        if self.subject_budget_enabled:
+            try:
+                if (
+                    self.service_credential_id is not None
+                    or subject_grant_service is None
+                    or self.authorize_current is None
+                ):
+                    raise ValueError("NATIVE_HUMAN_SUBJECT_BUDGET_OWNER_REQUIRED")
+                from .model_policy_approval import PinnedFile
+                from .provider_budget_subject_basis import (
+                    configure_native_subject_budget,
+                    configure_subject_basis,
+                )
+
+                pin = PinnedFile.model_validate(self.config["subjectBudgetPolicy"])
+                from .task_delegation import configured_limits
+
+                self.model.budget.delegation_configuration = configured_limits(
+                    self.model.budget.profile,
+                    self.dependencies.provider.configuration,
+                    self.model.budget,
+                    planning=True,
+                )
+                configure_subject_basis(
+                    self.model.budget,
+                    pin,
+                    generation,
+                    reader,
+                    grant_service=subject_grant_service,
+                )
+                configure_native_subject_budget(self.model.budget, self)
+            except BaseException:
+                self.model.close()
+                raise
         if not self.dependencies.profile.real_calls_enabled:
             raise ValueError("NATIVE_LOOP_REAL_CALLS_DISABLED")
         if (
@@ -532,6 +568,19 @@ class NativeLoopRuntime:
                 config = dependency.provider.configuration
                 if remaining_seconds < config.total_timeout_seconds + 2:
                     raise ValueError("NATIVE_LOOP_DECISION_DEADLINE")
+                if getattr(manager, "subject_budget_enabled", False):
+                    from .provider_budget_subject_basis import (
+                        native_subject_budget_call,
+                    )
+
+                    identity.native_subject_budget_call = native_subject_budget_call(
+                        manager.model.budget,
+                        manager,
+                        command,
+                        invocation_id,
+                        key,
+                        current_authority,
+                    )
                 reservation = dependency.budget.reserve(
                     key + ":budget", identity, dependency.quote
                 )

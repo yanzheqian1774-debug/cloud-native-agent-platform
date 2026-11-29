@@ -23,7 +23,12 @@ from test_sales_supplement_owners import (
     snapshot,
 )
 from test_workbench_bff import SessionStub
-from test_workbench_bootstrap import runtime_file
+from test_workbench_bootstrap import (
+    CompositionAuthenticator,
+    CompositionSessions,
+    EmptyAccountGeneration,
+    runtime_file,
+)
 
 
 @pytest.mark.parametrize(
@@ -247,15 +252,18 @@ def test_real_bootstrap_carries_mode_to_owner_and_routes(
     ):
         monkeypatch.delenv(key, raising=False)
     captured = {}
+    account_repository = object()
     foundation = SimpleNamespace(
         generation_controller=object(),
-        repository=object(),
+        repository=account_repository,
         grants=SimpleNamespace(
             authorization=object(),
             clock=lambda: None,
             identity_factory=lambda _: "isolated-bootstrap",
         ),
-        sessions=object(),
+        sessions=CompositionSessions(
+            account_repository, CompositionAuthenticator(EmptyAccountGeneration())
+        ),
         continuation_owner=SimpleNamespace(signing_key=b"k" * 32),
         close=lambda: None,
     )

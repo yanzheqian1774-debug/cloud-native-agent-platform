@@ -68,7 +68,13 @@ def retained_policy(service, c, source, *, general, catalogue=None):
         service,
         getattr(service, "conversation_relation", None),
         *getattr(service, "retained_conversation_relations", ()),
-        getattr(getattr(catalogue, "authorization", None), "context_admission", None),
+        *(
+            getattr(getattr(member, "authorization", None), "context_admission", None)
+            for member in (
+                (catalogue, *getattr(catalogue, "retained_catalogue_services", ()))
+            )
+            if member is not None
+        ),
     ):
         if (
             candidate is not None
@@ -120,16 +126,17 @@ def prepare(
             )
             if grant:
                 targets[grant] = selected_policy or policy
-                if (
-                    selected
-                    is getattr(
-                        getattr(catalogue, "authorization", None),
+                for member in (
+                    catalogue,
+                    *getattr(catalogue, "retained_catalogue_services", ()),
+                ):
+                    if member is not None and selected is getattr(
+                        getattr(member, "authorization", None),
                         "context_admission",
                         None,
-                    )
-                    and catalogue is not None
-                ):
-                    catalogue_sources.append(source)
+                    ):
+                        catalogue_sources.append((member, source))
+                        break
     from .conversation_work_history import targets as work_targets
 
     work_reads = work_targets(service, records, c, context, conversation)
@@ -137,19 +144,16 @@ def prepare(
     grants = service.delegation.grants
     from .catalogue_history_access import recover_inputs
 
-    input_results = (
-        recover_inputs(
-            c,
-            context,
-            conversation,
-            catalogue,
-            catalogue_sources,
-            test_read_policy,
-            grants,
+    input_results = []
+    grouped = {}
+    for member, source in catalogue_sources:
+        grouped.setdefault(member, []).append(source)
+    for member, sources in grouped.items():
+        input_results.extend(
+            recover_inputs(
+                c, context, conversation, member, sources, test_read_policy, grants
+            )
         )
-        if catalogue_sources
-        else []
-    )
     bound = grants_on_connection(grants, c)
     results = []
     for grant in sorted(targets, key=lambda g: g.exact_resource):
@@ -288,11 +292,24 @@ def install_history_access(service, authorizer, *, catalogue=None):
         )
 
     def install(app, authenticate, require_csrf, boundary_policy):
-        app.state.conversation_history_access_available = lambda context: bool(
-            service.experience
-            and service.experience.document.historyReadEnabled is True
-            and service.experience.matches(context)
-        )
+        def exact_owners(context):
+            from .test_subject_dispatch import configured_services
+
+            registry = configured_services(app)
+            if registry is None:
+                return service, catalogue
+            leaf = registry.for_context(context)
+            return leaf.root.authorization.context_admission, leaf.current
+
+        def history_available(context):
+            owner, _ = exact_owners(context)
+            return bool(
+                owner.experience
+                and owner.experience.document.historyReadEnabled is True
+                and owner.experience.matches(context)
+            )
+
+        app.state.conversation_history_access_available = history_available
 
         @app.post("/api/workbench/v1/current-work/history-access")
         def prepare_task_history(request: Request, spec: PrepareTaskHistory):
@@ -303,9 +320,10 @@ def install_history_access(service, authorizer, *, catalogue=None):
             actions = getattr(app.state, "conversation_actions", None)
             if actions is None or request.query_params:
                 raise AuthorityError("CONVERSATION_HISTORY_UNAVAILABLE")
+            actual_service, _ = exact_owners(context)
             return {
                 "result": prepare_directory(
-                    service,
+                    actual_service,
                     actions.records,
                     authorizer,
                     context,
@@ -320,18 +338,19 @@ def install_history_access(service, authorizer, *, catalogue=None):
             actions = getattr(app.state, "conversation_actions", None)
             if actions is None or request.query_params:
                 raise AuthorityError("CONVERSATION_HISTORY_UNAVAILABLE")
+            actual_service, actual_catalogue = exact_owners(context)
             with (
                 authorizer.controller.protected_request(),
-                service.repository.connection_scope() as c,
+                actual_service.repository.connection_scope() as c,
             ):
                 return {
                     "result": prepare(
-                        service,
+                        actual_service,
                         actions.records,
                         context,
                         conversation,
                         c,
-                        catalogue=catalogue,
+                        catalogue=actual_catalogue,
                         test_read_policy=getattr(
                             app.state, "test_resource_read_policy", None
                         ),

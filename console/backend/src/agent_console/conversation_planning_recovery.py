@@ -118,6 +118,12 @@ def old_record(c, context, identity):
 def prepare_observation(admission, context, spec):
     """Persist exact server-read evidence. No model, budget or original-row writes."""
     experience = getattr(admission, "conversation_experience", None)
+    from .test_subject_planning import SubjectPlanningExperience
+
+    if isinstance(experience, SubjectPlanningExperience):
+        experience = (
+            experience.for_context(context) if experience.contains(context) else None
+        )
     if experience is None or not experience.experience.matches(context):
         raise AuthorityError("PLANNING_RECOVERY_SCOPE_DENIED")
     with admission.repository.connection_scope() as c:
