@@ -6,7 +6,12 @@ from fastapi import Request
 from pydantic import ValidationError
 
 from .business_capability import BusinessCapabilityError
-from .capability_tool_maintenance import PrepareAccess, ProbeAccess, ReadMetadata
+from .capability_tool_maintenance import (
+    DiscoveryQuery,
+    PrepareAccess,
+    ProbeAccess,
+    ReadMetadata,
+)
 from .tool_definition_postgres import ToolStorageError
 from .workbench_bff import PREFIX, WorkbenchBoundaryError
 from .workbench_owner_authorization import (
@@ -53,6 +58,22 @@ def install_maintenance_access(manager, authorizer):
                     raise WorkbenchOwnerError(
                         "MAINTENANCE_REFERENCE_UNAVAILABLE", 409
                     ) from exc
+
+        @app.get(PREFIX + "/capability-tool-maintenance/discovery")
+        def discovery(request: Request):
+            if len(request.query_params.multi_items()) != len(request.query_params):
+                raise WorkbenchBoundaryError("REQUEST_INVALID", 422)
+            try:
+                body = DiscoveryQuery.model_validate(dict(request.query_params))
+            except ValidationError as exc:
+                raise WorkbenchBoundaryError("REQUEST_INVALID", 422) from exc
+            return run(
+                request,
+                lambda call: manager.discovery(
+                    replace(call, payload=body.model_dump(mode="json"))
+                ),
+                allow_query=True,
+            )
 
         @app.get(PREFIX + "/capability-tool-maintenance/capabilities")
         def capabilities(request: Request):

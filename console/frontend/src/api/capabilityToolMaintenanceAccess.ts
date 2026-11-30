@@ -98,7 +98,21 @@ export async function resolveMaintenanceRead(principal:string,kind:MaintenanceKi
  return{selection,generation:r.generation,policyId:r.policyId,policyVersion:r.policyVersion,policyDigest:r.policyDigest};
 }
 export async function withMaintenanceRead<T>(principal:string,selection:MaintenanceSelection|null,operation:()=>Promise<T>,signal?:AbortSignal,resolve?:()=>Promise<ResolvedMaintenanceRead|null>):Promise<T>{
- try{return await operation()}catch(error){if(!ownerAuthMissing(error))throw error;let resolved:ResolvedMaintenanceRead|null=null;if(!selection&&resolve){resolved=await resolve();if(!resolved)throw error;selection=resolved.selection}if(!selection)throw new MaintenanceAccessError('MAINTENANCE_REFERENCE_FACTS_MISSING');const probe=await readMaintenanceCapabilities(principal,selection,signal);if(!probe)throw error;if(resolved&&(resolved.generation!==probe.generation||resolved.policyId!==probe.policyId||resolved.policyVersion!==probe.policyVersion||resolved.policyDigest!==probe.policyDigest))throw new MaintenanceAccessError('MAINTENANCE_PROBE_STALE');if(!probe.available&&!probe.authorized)throw new MaintenanceAccessError(probe.reasonCode??'MAINTENANCE_SCOPE_DENIED');if(!probe.authorized){const result=await prepareMaintenanceAccess(principal,selection,signal);verifyPreparedProbe(principal,selection,result.receipt,probe)}if(signal?.aborted)throw new MaintenanceAccessError('MAINTENANCE_IDENTITY_CHANGED');return operation()}
+ try{return await operation()}catch(error){
+  if(!ownerAuthMissing(error))throw error;let resolved:ResolvedMaintenanceRead|null=null;
+  if(!selection&&resolve){resolved=await resolve();if(!resolved)throw error;if(resolved.selection.action!=='READ')throw new MaintenanceAccessError('MAINTENANCE_PROBE_STALE');selection=resolved.selection}
+  if(!selection)throw new MaintenanceAccessError('MAINTENANCE_REFERENCE_FACTS_MISSING');
+  let probe=await readMaintenanceCapabilities(principal,selection,signal);if(!probe)throw error;
+  if(!resolved&&selection.action==='READ'&&resolve&&probe.reasonCode==='MAINTENANCE_EXACT_VERSION_CONFLICT'){
+   resolved=await resolve();if(!resolved)throw error;const fresh=resolved.selection;
+   if(fresh.action!=='READ'||fresh.kind!==selection.kind||fresh.identity!==selection.identity||fresh.revision!==selection.revision||fresh.digest!==selection.digest)throw new MaintenanceAccessError('MAINTENANCE_PROBE_STALE');
+   selection=fresh;probe=await readMaintenanceCapabilities(principal,selection,signal);if(!probe)throw error;
+  }
+  if(resolved&&(resolved.generation!==probe.generation||resolved.policyId!==probe.policyId||resolved.policyVersion!==probe.policyVersion||resolved.policyDigest!==probe.policyDigest))throw new MaintenanceAccessError('MAINTENANCE_PROBE_STALE');
+  if(!probe.available&&!probe.authorized)throw new MaintenanceAccessError(probe.reasonCode??'MAINTENANCE_SCOPE_DENIED');
+  if(!probe.authorized){const result=await prepareMaintenanceAccess(principal,selection,signal);verifyPreparedProbe(principal,selection,result.receipt,probe)}
+  if(signal?.aborted)throw new MaintenanceAccessError('MAINTENANCE_IDENTITY_CHANGED');return operation();
+ }
 }
 export async function withMaintenanceAction<T>(principal:string,selection:MaintenanceSelection|null,operation:()=>Promise<T>,signal?:AbortSignal):Promise<T>{
  // Missing authoritative metadata cannot become a guessed preparation. The
@@ -112,4 +126,21 @@ export async function withMaintenanceAction<T>(principal:string,selection:Mainte
  // This is still the caller's original explicit owner command; preparation
  // never creates a publication, test invocation or save on its own.
  return operation();
+}
+
+export type MaintenanceDiscoveryItem={selection:MaintenanceSelection&{identity:string;revision:string;digest:string;expectedVersion:number};name:string;publishedRevisionId:string|null;draftRevisionId:string|null;preparationAvailable:true};
+export type MaintenanceDiscovery={schemaVersion:'capability-tool-maintenance-discovery.v1';available:boolean;reasonCode:string;actor:string;scope:[string,string];generation:number;policyId:string;policyVersion:string;policyDigest:string;executionAuthorized:false;items:MaintenanceDiscoveryItem[];nextAfter:string|null;pageScanComplete:boolean;scannedCount:number};
+export async function readMaintenanceDiscovery(principal:string,kind:MaintenanceKind,after:string|null=null,signal?:AbortSignal):Promise<MaintenanceDiscovery|null>{
+ if(!['TOOL','CAPABILITY'].includes(kind)||(after!==null&&(!after||after.length>200)))throw new MaintenanceAccessError('MAINTENANCE_DISCOVERY_REQUEST_INVALID');
+ const marker=canonical([principal,'discovery',kind,after]),epoch=(probeEpochs.get(marker)??0)+1;probeEpochs.set(marker,epoch);const session=await identity(principal,signal),query=new URLSearchParams({kind,pageSize:'25',...(after?{after}:{})});let response:Response;
+ try{response=await fetch('/api/workbench/v1/capability-tool-maintenance/discovery?'+query,{credentials:'same-origin',signal:AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(15000)]),headers:{Accept:'application/json'}})}catch{throw new MaintenanceAccessError('MAINTENANCE_AVAILABILITY_UNKNOWN',503)}
+ const body=await response.json().catch(()=>null);await identity(principal,signal);if(signal?.aborted||probeEpochs.get(marker)!==epoch)throw new MaintenanceAccessError('MAINTENANCE_PROBE_STALE');
+ if(response.status===404&&body?.reasonCode==='WORKBENCH_ROUTE_NOT_FOUND')return null;
+ if(response.status===401){if(typeof window!=='undefined')window.dispatchEvent(new Event('workbench-session-expired'));throw new MaintenanceAccessError('MAINTENANCE_IDENTITY_CHANGED',401)}
+ if(!response.ok)throw new MaintenanceAccessError(body?.reasonCode??'MAINTENANCE_AVAILABILITY_UNKNOWN',response.status);
+ const r=body?.result as MaintenanceDiscovery;
+ if(body?.schemaVersion!=='workbench-operation.v1'||!r||r.schemaVersion!=='capability-tool-maintenance-discovery.v1'||typeof r.available!=='boolean'||typeof r.reasonCode!=='string'||r.actor!==session.principal.principalId||canonical(r.scope)!==canonical([session.principal.tenantId,session.principal.securityDomain])||!Number.isSafeInteger(r.generation)||r.generation<1||!r.policyId||!r.policyVersion||!hash(r.policyDigest)||r.executionAuthorized!==false||!Array.isArray(r.items)||r.items.length>25||typeof r.pageScanComplete!=='boolean'||!Number.isSafeInteger(r.scannedCount)||r.scannedCount<0||(r.nextAfter!==null&&(typeof r.nextAfter!=='string'||!r.nextAfter||r.nextAfter.length>200||r.nextAfter===after)))throw new MaintenanceAccessError('MAINTENANCE_PROBE_STALE');
+ if(!r.available&&(r.items.length||r.nextAfter!==null))throw new MaintenanceAccessError('MAINTENANCE_PROBE_STALE');const seen=new Set<string>();
+ for(const item of r.items){const v=item?.selection,key=canonical([v?.identity,v?.revision]);if(!item||Object.keys(item).sort().join(',')!=='draftRevisionId,name,preparationAvailable,publishedRevisionId,selection'||!v||!validSelection(v)||v.kind!==kind||v.action!=='READ'||!v.identity||!v.revision||!v.digest||!v.expectedVersion||Object.keys(v).sort().join(',')!=='action,digest,expectedVersion,identity,kind,revision'||typeof item.name!=='string'||!item.name.trim()||item.name.length>1000||item.preparationAvailable!==true||(item.publishedRevisionId!==null&&item.publishedRevisionId!==v.revision)||(item.draftRevisionId!==null&&item.draftRevisionId!==v.revision)||seen.has(key))throw new MaintenanceAccessError('MAINTENANCE_PROBE_STALE');seen.add(key)}
+ const observed=observedGenerations.get(principal)??0;if(r.generation<observed)throw new MaintenanceAccessError('MAINTENANCE_PROBE_STALE');observedGenerations.set(principal,r.generation);return r;
 }

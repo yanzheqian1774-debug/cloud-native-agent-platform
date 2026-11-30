@@ -687,8 +687,22 @@ def test_current_readiness_is_read_only_and_rechecks_revocation():
             raise AuthorityError("AUTHORIZATION_NOT_FOUND")
         return (object(),)
 
+    def read_snapshot(_context, grants, **_kwargs):
+        calls.extend(grant.action for grant in grants)
+        return tuple(grant.action in allowed for grant in grants)
+
+    from contextlib import nullcontext
+
+    owner = SimpleNamespace(
+        execute=execute,
+        controller=SimpleNamespace(
+            protected_request=lambda: nullcontext(SimpleNamespace(generation=1)),
+            readiness=SimpleNamespace(recovery_epoch=1),
+        ),
+        authorization=SimpleNamespace(has_current_grants=read_snapshot),
+    )
     adapter = GrantAdministrationDraftAuthorization(
-        SimpleNamespace(), SimpleNamespace(execute=execute), clock=lambda: NOW
+        SimpleNamespace(), owner, clock=lambda: NOW
     )
     adapter.context_admission = SimpleNamespace(ready=lambda *_: True)
     first = adapter.read_readiness(context(), invocation)

@@ -294,10 +294,14 @@ class GrantAdministrationDraftAuthorization:
     def can_read(
         self, context: TrustedRequestContext, invocation: DraftInvocation
     ) -> bool:
-        return self._check(context, invocation, read_grant(invocation))
+        return self._current_read_snapshot(context, invocation)
 
     def can_read_stream(self, context, invocation):
         """Current exact READ snapshot for ephemeral previews, not owner writes."""
+        return self._current_read_snapshot(context, invocation)
+
+    def _current_read_snapshot(self, context, invocation):
+        """Disclosure check only; never enter an owner write transaction."""
         owner = self.owner_authorization
         try:
             with owner.controller.protected_request() as generation:

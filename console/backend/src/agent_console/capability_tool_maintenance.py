@@ -1,6 +1,7 @@
 """Normal exact request + independent POLICY issuer; no lifecycle execution."""
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 from psycopg.types.json import Jsonb
@@ -71,6 +72,13 @@ class ReadMetadata(BaseModel):
     identity: str = Field(min_length=1, max_length=200)
     revision: str = Field(min_length=1, max_length=200)
     expectedDigest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class DiscoveryQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    kind: Kind
+    pageSize: int = Field(default=25, ge=1, le=50)
+    after: str = Field(default="", max_length=200)
 
 
 def targets(cmd):
@@ -413,6 +421,162 @@ class MaintenanceAccess:
             )
         except OSError:
             result["reasonCode"] = "MAINTENANCE_POLICY_UNAVAILABLE"
+        return result
+
+    def discovery(self, call):
+        """Eligible metadata only; normal LIST never becomes resource-body READ."""
+        from .business_capability_publication_postgres import (
+            CapabilityPublicationRepository,
+        )
+        from .development_administrator import for_call
+
+        query = DiscoveryQuery.model_validate(call.payload)
+        result = dict(
+            schemaVersion="capability-tool-maintenance-discovery.v1",
+            available=False,
+            reasonCode="MAINTENANCE_DISCOVERY_UNAVAILABLE",
+            actor=call.context.principal_id,
+            scope=[call.context.scope.tenant_id, call.context.scope.security_domain],
+            generation=call.policy_generation,
+            policyId=self.policy.policyId,
+            policyVersion=self.policy.policyVersion,
+            policyDigest=self.policy.digest,
+            items=[],
+            scannedCount=0,
+            nextAfter=None,
+            pageScanComplete=False,
+            executionAuthorized=False,
+        )
+        if self.grants.generation.generation != call.policy_generation:
+            result["reasonCode"] = "MAINTENANCE_GENERATION_CHANGED"
+            return result
+        try:
+            if for_call(call):
+                raise AuthorityError("MAINTENANCE_ORDINARY_SUBJECT_REQUIRED")
+            self.policy.metadata_candidates(
+                call.context, query.kind, self.grants.clock()
+            )
+            self.policy.authenticate(self.grants, call.context)
+            grants = bound_grants(self.grants, call.connection)
+            collection = PrepareAccess(
+                kind=query.kind, action="LIST", commandKey="discovery-list-only"
+            )
+            required = targets(collection)
+            self.check_grants(call, grants, required)
+            if current(grants, call.context, required) != "EFFECTIVE":
+                raise AuthorityError("AUTHORIZATION_NOT_FOUND")
+            scope = ScopeIdentity(
+                call.context.scope.tenant_id, call.context.scope.security_domain
+            )
+            if query.kind == "TOOL":
+                table, identity = "tool_definition.definitions", "tool_id"
+            else:
+                table, identity = "business_capability.definitions", "capability_id"
+            # Fixed server identifiers; pagination is a scan bound, never a permission.
+            rows = call.connection.execute(
+                f"SELECT {identity} AS identity FROM {table} WHERE namespace=%s "
+                f'AND security_domain=%s AND {identity} COLLATE "C">%s '
+                f'ORDER BY {identity} COLLATE "C" LIMIT %s',
+                (
+                    scope.namespace,
+                    scope.security_domain,
+                    query.after,
+                    query.pageSize + 1,
+                ),
+            ).fetchall()
+            for row in rows[: query.pageSize]:
+                resource_id = row["identity"]
+                if query.kind == "TOOL":
+                    value = self.tools.read(call.connection, scope, resource_id)
+                    published, draft = (
+                        value["publishedRevisionId"],
+                        value["draftRevisionId"],
+                    )
+                    candidates = tuple(
+                        dict.fromkeys(x for x in (draft, published) if x)
+                    )
+                else:
+                    head = call.connection.execute(
+                        "SELECT head_revision_id FROM business_capability.definitions "
+                        "WHERE namespace=%s AND security_domain=%s "
+                        "AND capability_id=%s",
+                        (scope.namespace, scope.security_domain, resource_id),
+                    ).fetchone()
+                    latest = CapabilityPublicationRepository.latest(
+                        call.connection, scope, resource_id
+                    )
+                    published = latest["revision_id"] if latest else None
+                    draft = (
+                        head["head_revision_id"]
+                        if head["head_revision_id"] != published
+                        else None
+                    )
+                    candidates = tuple(
+                        dict.fromkeys(x for x in (published, draft) if x)
+                    )
+                for revision in candidates:
+                    metadata = self.read_metadata(
+                        replace(
+                            call,
+                            payload=dict(
+                                kind=query.kind, identity=resource_id, revision=revision
+                            ),
+                        )
+                    )
+                    if not metadata["available"]:
+                        continue
+                    selection = metadata["resolvedSelection"]
+                    offered = self.probe(replace(call, payload=selection))
+                    if not offered["available"]:
+                        continue
+                    # Titles are projected only after the exact READ preparation offer.
+                    if query.kind == "TOOL":
+                        title = self.tools.read(
+                            call.connection, scope, resource_id, revision
+                        )["record"]["name"]
+                    else:
+                        title = self.capabilities.read(
+                            call.connection, scope, resource_id, revision
+                        ).title
+                    result["items"].append(
+                        dict(
+                            selection=selection,
+                            name=title,
+                            publishedRevisionId=published
+                            if revision == published
+                            else None,
+                            draftRevisionId=draft if revision == draft else None,
+                            preparationAvailable=True,
+                        )
+                    )
+                    break
+            result.update(
+                available=True,
+                reasonCode=(
+                    "ELIGIBLE_METADATA_DISCOVERED"
+                    if result["items"]
+                    else "NO_ELIGIBLE_METADATA_ON_PAGE"
+                    if rows
+                    else "DISCOVERY_EMPTY"
+                ),
+                scannedCount=min(len(rows), query.pageSize),
+                nextAfter=rows[query.pageSize - 1]["identity"]
+                if len(rows) > query.pageSize
+                else None,
+                pageScanComplete=len(rows) <= query.pageSize,
+            )
+        except AuthorityError as error:
+            result.update(
+                available=False,
+                reasonCode=str(error),
+                items=[],
+                nextAfter=None,
+                pageScanComplete=False,
+            )
+        except OSError:
+            result.update(
+                available=False, reasonCode="MAINTENANCE_POLICY_UNAVAILABLE", items=[]
+            )
         return result
 
     def probe(self, call):

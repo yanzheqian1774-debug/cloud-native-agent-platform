@@ -279,11 +279,11 @@ def test_actual_canonical_body_while_dispatch_holds_session_share(env, setup, re
         and unknown.json()["result"]["conversationDelivery"]["state"] == "NOT_COMPLETED"
     )
     # Expired exact READ rights are independently enforced while the session lives.
-    previous_authorizer_clock = authorizer.clock
-    authorizer.clock = lambda: sessions.clock() + timedelta(minutes=6)
+    previous_authorizer_clock = formal_auth.clock
+    formal_auth.clock = lambda: sessions.clock() + timedelta(minutes=6)
     grant_expired = get()
     assert grant_expired.status_code in (403, 404) and ANSWER not in grant_expired.text
-    authorizer.clock = previous_authorizer_clock
+    formal_auth.clock = previous_authorizer_clock
     # Current exact grant withdrawal must still hide the retained body.
     with repo.connection_scope() as c:
         gid = c.execute(
