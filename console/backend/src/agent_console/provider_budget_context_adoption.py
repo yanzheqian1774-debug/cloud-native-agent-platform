@@ -90,6 +90,14 @@ def parse_command(document):
     if (
         isinstance(document, dict)
         and document.get("schemaVersion")
+        == "provider-budget-context-adoption-command.v5"
+    ):
+        from .provider_budget_subject_basis import AutomaticLease
+
+        return AutomaticLease.model_validate(document)
+    if (
+        isinstance(document, dict)
+        and document.get("schemaVersion")
         == "provider-budget-context-adoption-command.v4"
     ):
         from .provider_budget_subject_basis import AutomaticBasis
@@ -115,7 +123,10 @@ def parse_command(document):
 
 
 def validate_command(c, owner, command, value, activation, *, preparing=False):
-    if command.schemaVersion == "provider-budget-context-adoption-command.v4":
+    if command.schemaVersion in {
+        "provider-budget-context-adoption-command.v4",
+        "provider-budget-context-adoption-command.v5",
+    }:
         from .provider_budget_subject_basis import validate_automatic
 
         return validate_automatic(
@@ -133,7 +144,12 @@ def validate_command(c, owner, command, value, activation, *, preparing=False):
 
 
 def record_schema(command):
-    if command.schemaVersion == "provider-budget-context-adoption-command.v4":
+    if command.schemaVersion == "provider-budget-context-adoption-command.v5":
+        return "provider-budget-context-adoption.v5"
+    if command.schemaVersion in {
+        "provider-budget-context-adoption-command.v4",
+        "provider-budget-context-adoption-command.v5",
+    }:
         return "provider-budget-context-adoption.v4"
     if command.schemaVersion == "provider-budget-context-adoption-command.v3":
         return "provider-budget-context-adoption.v3"
@@ -251,7 +267,10 @@ def profile_perimeter(old, new, old_doc, new_doc):
 
 def runtime_evidence(c, owner, command, value):
     """Original parsers and same-transaction Model owner; no credential reads."""
-    if command.schemaVersion == "provider-budget-context-adoption-command.v4":
+    if command.schemaVersion in {
+        "provider-budget-context-adoption-command.v4",
+        "provider-budget-context-adoption-command.v5",
+    }:
         from .provider_budget_subject_basis import validate_automatic
 
         return validate_automatic(
@@ -313,10 +332,15 @@ def runtime_evidence(c, owner, command, value):
         bounded_profile_perimeter(command, old, new, old_doc, new_doc)
     else:
         profile_perimeter(old, new, old_doc, new_doc)
+    from .provider_budget_context_successor import is_timeout
+    from .provider_budget_timeout_successor import validate_transport
+
+    if is_timeout(command):
+        validate_transport(old_cfg, new_cfg)
     require(
         old_cfg is not None
         and new_cfg is not None
-        and asdict(old_cfg) == asdict(new_cfg)
+        and (is_timeout(command) or asdict(old_cfg) == asdict(new_cfg))
         and old_budget == new_budget,
         "RUNTIME_PERIMETER_CHANGED",
     )
@@ -376,9 +400,16 @@ def runtime_evidence(c, owner, command, value):
             previous.revision == 9 and current.revision == 10,
             "BYTE_CAP_MODEL_ORDINAL_CHANGED",
         )
+    if is_timeout(command):
+        from .provider_budget_timeout_successor import validate_connections
+
+        validate_connections(models, model_scope, previous, current)
     require(
         previous.endpoint == current.endpoint
-        and previous.connection_profile == current.connection_profile
+        and (
+            is_timeout(command)
+            or previous.connection_profile == current.connection_profile
+        )
         and previous.provider.provider_id == current.provider.provider_id,
         "MODEL_PERIMETER_CHANGED",
     )
@@ -485,6 +516,7 @@ def prepare(owner, document, *, connection=None):
             "provider-budget-context-adoption-command.v2",
             "provider-budget-context-adoption-command.v3",
             "provider-budget-context-adoption-command.v4",
+            "provider-budget-context-adoption-command.v5",
         }
         if successor:
             from .task_identity_continuity import lock_owner_generation
@@ -565,11 +597,17 @@ def _read_context(c, owner, row, value):
     basis = ContextBasis(
         subjectId=row.get("subject_id", ""),
         authorizationDigest=(
-            row["record"]["subject_authorization_digest"]
+            (
+                row["record"]["subject_lease_digest"]
+                if row["record"].get("subject_basis_schema")
+                == "provider-budget-context-adoption.v5"
+                else row["record"]["subject_authorization_digest"]
+            )
             if row["record"].get("subject_basis_schema")
             in {
                 "provider-budget-context-adoption.v3",
                 "provider-budget-context-adoption.v4",
+                "provider-budget-context-adoption.v5",
             }
             else row["record"]["authorization_digest"]
         ),
@@ -587,6 +625,11 @@ def _read_context(c, owner, row, value):
         ),
     ).fetchone()
     if found is None:
+        require(
+            row["record"].get("subject_basis_schema")
+            != "provider-budget-context-adoption.v5",
+            "LEASE_CONTEXT_NOT_FOUND",
+        )
         return None
     require(
         found["digest"] == _digest(found["record"])
@@ -596,6 +639,7 @@ def _read_context(c, owner, row, value):
             "provider-budget-context-adoption.v2",
             "provider-budget-context-adoption.v3",
             "provider-budget-context-adoption.v4",
+            "provider-budget-context-adoption.v5",
         },
         "RECORD_CHANGED",
     )
@@ -607,6 +651,7 @@ def _read_context(c, owner, row, value):
     if command.schemaVersion in {
         "provider-budget-context-adoption-command.v3",
         "provider-budget-context-adoption-command.v4",
+        "provider-budget-context-adoption-command.v5",
     }:
         from .provider_budget_subject_basis import require_context_binding
 
@@ -655,7 +700,11 @@ def require_runtime_byte_transition(
     """
     from .authority_configuration import StaticAuthorityGeneration
     from .grant_administration_application import GenerationAuthorizationReader
-    from .provider_budget_context_successor import BoundedAdoptionV2, parse_runtimes
+    from .provider_budget_context_successor import (
+        BoundedAdoptionV2,
+        is_timeout,
+        parse_runtimes,
+    )
     from .provider_budget_extension import require as extension
     from .provider_budget_subject_basis import (
         ACCOUNTS,
@@ -663,6 +712,7 @@ def require_runtime_byte_transition(
         AutomaticSubjectPolicy,
         parse_subject_policy,
     )
+    from .provider_budget_timeout_successor import TimeoutAdoptionV2
 
     require(
         predecessor.maximum_input_bytes == 16384
@@ -742,7 +792,7 @@ def require_runtime_byte_transition(
     command = parse_command(record["command"])
     now = c.execute("SELECT clock_timestamp() now").fetchone()["now"]
     require(
-        isinstance(command, BoundedAdoptionV2)
+        isinstance(command, (BoundedAdoptionV2, TimeoutAdoptionV2))
         and record["schemaVersion"] == record_schema(command)
         and row["digest"] == _digest(record)
         and row["subject_id"] == command.subjectId
@@ -751,7 +801,10 @@ def require_runtime_byte_transition(
         and row["extension_id"] == value.extensionId
         and row["prepared_at"] == datetime.fromisoformat(record["preparedAt"])
         and row["prepared_at"] <= now < row["expires_at"] == command.expiresAt
-        and command.oldConfiguration.model_dump() == old_configuration
+        and (
+            is_timeout(command)
+            or command.oldConfiguration.model_dump() == old_configuration
+        )
         and command.newConfiguration.model_dump() == configuration,
         "COLD_BYTE_CAP_RECORD_CHANGED",
     )
@@ -772,6 +825,25 @@ def require_runtime_byte_transition(
     old, _old_cfg, _old_budget, new, _new_cfg, _new_budget = parse_runtimes(
         command, command.oldRuntime.read(), command.newRuntime.read()
     )
+    if is_timeout(command):
+        donor = parse_command(command.predecessor.record.read()["command"])
+        require(
+            isinstance(donor, BoundedAdoptionV2)
+            and donor.newRuntime == command.oldRuntime
+            and donor.newConfiguration == command.oldConfiguration
+            and donor.oldConfiguration.model_dump() == old_configuration,
+            "COLD_TIMEOUT_BYTE_CAP_DONOR_CHANGED",
+        )
+        old, _, _, donor_new, _, _ = parse_runtimes(
+            donor, donor.oldRuntime.read(), donor.newRuntime.read()
+        )
+        require(
+            donor_new
+            == parse_runtimes(
+                command, command.oldRuntime.read(), command.newRuntime.read()
+            )[0],
+            "COLD_TIMEOUT_DONOR_RUNTIME_CHANGED",
+        )
     require(old == predecessor and new == profile, "COLD_BYTE_CAP_RUNTIME_CHANGED")
     validate_command(c, owner, command, value, activation)
     evidence = runtime_evidence(c, owner, command, value)

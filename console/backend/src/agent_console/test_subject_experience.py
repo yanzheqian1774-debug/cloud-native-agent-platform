@@ -118,16 +118,33 @@ def subject_context_fields(service, c, context, experience):
     if not isinstance(issued, SubjectContextFields):
         raise AuthorityError("SUBJECT_EXPERIENCE_TYPED_BASIS_REQUIRED")
     fields = issued.record_fields()
+    expected_fields = {
+        "authorization_digest",
+        "subject_authorization_digest",
+        "subject_basis_command_id",
+        "subject_basis_schema",
+    }
+    from .provider_budget_subject_basis import AUTO_SCHEMA, LEASE_SCHEMA, SCHEMA
+
+    if issued.basis_schema not in {SCHEMA, AUTO_SCHEMA, LEASE_SCHEMA}:
+        raise AuthorityError("SUBJECT_EXPERIENCE_BASIS_CHANGED")
+    if issued.basis_schema == LEASE_SCHEMA:
+        if (
+            issued.lease_digest is None
+            or len(issued.lease_digest) != 64
+            or any(char not in "0123456789abcdef" for char in issued.lease_digest)
+            or fields.get("subject_lease_digest") != issued.lease_digest
+            or issued.subject_basis_command_id
+            != "subject-basis-lease:" + issued.lease_digest
+        ):
+            raise AuthorityError("SUBJECT_EXPERIENCE_BASIS_CHANGED")
+        expected_fields.add("subject_lease_digest")
+    elif issued.lease_digest is not None:
+        raise AuthorityError("SUBJECT_EXPERIENCE_BASIS_CHANGED")
     if (
         fields.get("authorization_digest") != experience.document.authorizationDigest
         or fields.get("subject_authorization_digest") != expected
-        or set(fields)
-        != {
-            "authorization_digest",
-            "subject_authorization_digest",
-            "subject_basis_command_id",
-            "subject_basis_schema",
-        }
+        or set(fields) != expected_fields
     ):
         raise AuthorityError("SUBJECT_EXPERIENCE_BASIS_CHANGED")
     return fields

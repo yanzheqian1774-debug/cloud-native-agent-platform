@@ -17,7 +17,89 @@ from .context_call_admission import ContextCallAdmission
 from .conversation_catalogue_input import require
 from .conversation_relation_admission import RelationExperience, RelationPolicy
 from .draft_assistance_authorization import GrantAdministrationDraftAuthorization
+from .model_policy_approval import PinnedFile
 from .task_delegation import configured_limits, digest
+
+
+def require_timeout_reader(record, readers):
+    from .provider_budget_context_adoption import parse_command
+    from .provider_budget_timeout_successor import TimeoutAdoptionV2
+
+    command = parse_command(record["command"])
+    require(
+        isinstance(command, TimeoutAdoptionV2) and len(readers) == 1,
+        "MULTISOURCE_TIMEOUT_ORIGINAL_READER_REQUIRED",
+    )
+    reference, _composition = readers[0]
+    reference.check()
+    require(
+        {"path": str(reference.runtimePath), "sha256": reference.runtimeSha256}
+        == command.oldRuntime.model_dump(),
+        "MULTISOURCE_TIMEOUT_ORIGINAL_READER_REQUIRED",
+    )
+
+
+def retained_version(reference):
+    reference.check()
+    document = json.loads(reference.runtimePath.read_text())
+    identity = (
+        document.get("adapter", {}).get("revision"),
+        document.get("outputSchemaVersion"),
+    )
+    require(
+        identity
+        in {
+            ("v5-catalogue-dialogue", "conversation-understanding-wire.v5-dialogue"),
+            (REVISION, WIRE),
+        },
+        "MULTISOURCE_RETAINED_CODEC_REQUIRED",
+    )
+    if identity == (REVISION, WIRE):
+        require(
+            document.get("totalTimeoutSeconds") == 60,
+            "MULTISOURCE_RETAINED_V6_TIMEOUT_CHANGED",
+        )
+        return "v6"
+    return "v5"
+
+
+class RetainedMultisourceReadService:
+    """Exact original service for GET only; never a new dispatch/adoption port."""
+
+    def __init__(self, original):
+        self._original = original
+
+    def __getattr__(self, name):
+        require(
+            name
+            in {
+                "profile",
+                "repository",
+                "authorization",
+                "catalogue_input",
+                "clock",
+                "_read_receipt",
+                "authorize_stream",
+                "read_readiness",
+                "read_usage",
+            },
+            "MULTISOURCE_RETAINED_READ_ONLY",
+        )
+        return getattr(self._original, name)
+
+    def read(self, context, invocation_id):
+        return self._original.read(context, invocation_id)
+
+
+@dataclass(frozen=True)
+class RetainedReadComposition:
+    """Preserve the true I/O owner, including frozen borrowed compositions."""
+
+    original: object
+    service: object
+
+    def close(self):
+        return self.original.close()
 
 
 class RetainedCatalogueReader(BaseModel):
@@ -67,6 +149,42 @@ class MultisourceAdmissionPolicy(RelationPolicy):
         return value
 
 
+class SubjectRootContinuation(BaseModel):
+    """Pinned normal subject metadata, never a caller identity or authority."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    schemaVersion: Literal["same-v6-subject-root-continuity.v1"]
+    oldSubjectSet: PinnedFile
+    principal: str
+    accountId: str
+    newExperiencePolicy: PinnedFile
+    newPhasePolicies: dict[str, PinnedFile]
+    newOwnedBusinessPolicy: PinnedFile
+    currentPredecessorPolicy: PinnedFile
+
+
+class SubjectRootMultisourcePolicy(MultisourceAdmissionPolicy):
+    # A separate closed subtype preserves every legacy policy model_dump/digest.
+    subjectRootContinuation: PinnedFile
+
+
+def subject_root_continuation(policy):
+    if not isinstance(policy, SubjectRootMultisourcePolicy):
+        return None
+    value = SubjectRootContinuation.model_validate(
+        policy.subjectRootContinuation.read()
+    )
+    for ref in (
+        value.oldSubjectSet,
+        value.newExperiencePolicy,
+        *value.newPhasePolicies.values(),
+        value.newOwnedBusinessPolicy,
+        value.currentPredecessorPolicy,
+    ):
+        ref.read()
+    return value
+
+
 def load(path):
     path = Path(path)
     require(
@@ -76,7 +194,13 @@ def load(path):
         and not path.stat().st_mode & 0o077,
         "MULTISOURCE_PRIVATE_POLICY_REQUIRED",
     )
-    policy = MultisourceAdmissionPolicy.model_validate_json(path.read_text())
+    raw = json.loads(path.read_text())
+    model = (
+        SubjectRootMultisourcePolicy
+        if "subjectRootContinuation" in raw
+        else MultisourceAdmissionPolicy
+    )
+    policy = model.model_validate(raw)
     policy.purpose()
     for ref in policy.retainedReaders:
         ref.check()
@@ -87,6 +211,8 @@ class MultisourceExperience(RelationExperience):
     policy_model = MultisourceAdmissionPolicy
 
     def __init__(self, root, previous, path, configuration):
+        if isinstance(load(path), SubjectRootMultisourcePolicy):
+            self.policy_model = SubjectRootMultisourcePolicy
         super().__init__(root, path, configuration)
         require(
             previous is not None
@@ -199,6 +325,8 @@ class CatalogueMultisourceComposition(CatalogueDialogueComposition):
         authorizer,
         legacy_binding,
         planning_budget_owner,
+        *,
+        historical_chain=None,
     ):
         from .catalogue_dialogue_runtime import configure as configure_old
         from .catalogue_multisource_adapter import (
@@ -229,12 +357,40 @@ class CatalogueMultisourceComposition(CatalogueDialogueComposition):
             authorizer,
             planning_budget_owner,
         )
+        continuity = subject_root_continuation(self.policy)
+        require(
+            (continuity is None) == (historical_chain is None),
+            "MULTISOURCE_HISTORICAL_ROOT_REQUIRED",
+        )
+        if continuity is not None:
+            require(
+                self.service.profile.total_timeout_seconds == 120
+                and continuity.principal == root.experience.document.subjectId
+                and continuity.accountId == root.experience.document.accountId
+                and historical_chain.leaf.principal == continuity.principal
+                and historical_chain.leaf.accountId == continuity.accountId
+                and self.purpose.authorization_reference_digest
+                == continuity.newExperiencePolicy.sha256,
+                "MULTISOURCE_HISTORICAL_IDENTITY_CHANGED",
+            )
+        read_root = historical_chain.root if historical_chain is not None else root
+        read_previous = (
+            historical_chain.services["STRUCTURED"]
+            if historical_chain is not None
+            else previous_service
+        )
         old_admissions = []
+        retained_v6 = []
+        current_predecessor = None
         for ref, composition in zip(
             self.policy.retainedReaders, self.retained_compositions, strict=True
         ):
             ref.check()
-            from .catalogue_dialogue_composition import parse_registered_profile
+            version = retained_version(ref)
+            if version == "v6":
+                from .catalogue_multisource_composition import parse_registered_profile
+            else:
+                from .catalogue_dialogue_composition import parse_registered_profile
 
             original_profile, _pepper, original_cfg, _budget = parse_registered_profile(
                 json.loads(ref.runtimePath.read_text()),
@@ -245,11 +401,14 @@ class CatalogueMultisourceComposition(CatalogueDialogueComposition):
                 and composition.service.transport.configuration == original_cfg,
                 "MULTISOURCE_RETAINED_SERVICE_CHANGED",
             )
+            if version == "v6":
+                retained_v6.append((ref, composition))
+                continue
             old_admissions.append(
                 configure_old(
                     composition.service,
-                    root,
-                    previous_service.authorization.context_admission,
+                    read_root,
+                    read_previous.authorization.context_admission,
                     grants,
                     authorizer,
                     ref.policyPath,
@@ -261,14 +420,106 @@ class CatalogueMultisourceComposition(CatalogueDialogueComposition):
             if a.experience.understanding_policy_digest
             == self.policy.predecessorRoutingPolicyDigest
         ]
+        if continuity is not None:
+            from .test_subject_service_fork import fork_normal_service
+
+            candidates = [
+                (reference, composition)
+                for reference, composition in zip(
+                    self.policy.retainedReaders, self.retained_compositions, strict=True
+                )
+                if retained_version(reference) == "v5"
+            ]
+            require(len(candidates) == 1, "MULTISOURCE_CURRENT_PREDECESSOR_REQUIRED")
+            _reference, composition = candidates[0]
+            # This fork only supplies a normally validated predecessor Experience.
+            # It is never registered, exposed as a service, or given a subject basis.
+            current_predecessor = fork_normal_service(composition.service)
+            current_admission = configure_old(
+                current_predecessor,
+                root,
+                previous_service.authorization.context_admission,
+                grants,
+                authorizer,
+                continuity.currentPredecessorPolicy.path,
+            )
+            require(
+                current_admission.experience.understanding_policy_digest
+                == self.policy.predecessorRoutingPolicyDigest
+                and (
+                    current_admission.experience.dialogue_purpose.authorization_reference_digest
+                )
+                == continuity.newExperiencePolicy.sha256,
+                "MULTISOURCE_CURRENT_PREDECESSOR_CHANGED",
+            )
+            matches = [current_admission]
         require(len(matches) == 1, "MULTISOURCE_DIRECT_PREDECESSOR_REQUIRED")
-        predecessor = next(
+        require(len(retained_v6) <= 1, "MULTISOURCE_RETAINED_V6_BOUND")
+        for ref, composition in retained_v6:
+            original = composition.service
+            policy = load(ref.policyPath)
+            require(
+                original.profile.total_timeout_seconds == 60
+                and self.service.profile.total_timeout_seconds == 120
+                and original.profile != self.service.profile
+                and (
+                    continuity is not None
+                    or policy.predecessorRoutingPolicyDigest
+                    == self.policy.predecessorRoutingPolicyDigest
+                ),
+                "MULTISOURCE_RETAINED_V6_BINDING_CHANGED",
+            )
+            cfg = configured_limits(
+                original.profile, original.transport.configuration, original.budget
+            )
+            original_previous = matches[0]
+            if continuity is not None:
+                original_matches = [
+                    value
+                    for value in old_admissions
+                    if value.experience.understanding_policy_digest
+                    == policy.predecessorRoutingPolicyDigest
+                ]
+                require(
+                    len(original_matches) == 1,
+                    "MULTISOURCE_ORIGINAL_PREDECESSOR_REQUIRED",
+                )
+                original_previous = original_matches[0]
+            admission = ContextCallAdmission(read_root.delegation, cfg)
+            admission.experience = MultisourceExperience(
+                read_root, original_previous, ref.policyPath, cfg
+            )
+            original.authorization = GrantAdministrationDraftAuthorization(
+                grants, authorizer, clock=grants.clock
+            )
+            original.authorization.context_admission = admission
+            original.budget.context_admission = admission
+            original.budget.delegation_configuration = cfg
+            admission.retained_catalogue_admissions = tuple(old_admissions)
+            old_admissions.append(admission)
+
+        predecessor = current_predecessor or next(
             c.service
             for c in self.retained_compositions
             if c.service.authorization.context_admission is matches[0]
         )
+        timeout_successor = (
+            self.service.profile.total_timeout_seconds
+            > predecessor.profile.total_timeout_seconds
+        )
+        if timeout_successor:
+            from .provider_budget_timeout_successor import validate_transport
+
+            validate_transport(
+                predecessor.transport.configuration,
+                self.service.transport.configuration,
+            )
         require(
-            self.service.transport.configuration == predecessor.transport.configuration
+            (
+                timeout_successor
+                or self.service.transport.configuration
+                == predecessor.transport.configuration
+            )
             and self.service.profile.scope == predecessor.profile.scope
             and self.service.profile.binding.resource_id
             == predecessor.profile.binding.resource_id
@@ -276,9 +527,11 @@ class CatalogueMultisourceComposition(CatalogueDialogueComposition):
             != predecessor.profile.profile_revision_id,
             "MULTISOURCE_CONFIGURATION_CHANGED",
         )
+        bounded_record = None
         if (
             self.service.profile.maximum_input_bytes
             > predecessor.profile.maximum_input_bytes
+            or timeout_successor
         ):
             from .provider_budget_context_adoption import (
                 require_runtime_byte_transition,
@@ -295,7 +548,7 @@ class CatalogueMultisourceComposition(CatalogueDialogueComposition):
                 predecessor.budget,
             )
             with self.service.budget._connection() as connection:
-                require_runtime_byte_transition(
+                bounded_record = require_runtime_byte_transition(
                     connection,
                     self.service.budget,
                     subject=root.experience.document.subjectId,
@@ -305,14 +558,29 @@ class CatalogueMultisourceComposition(CatalogueDialogueComposition):
                     old_configuration=old_configuration,
                     configuration=current_configuration,
                 )
-        for key in (
-            "maximum_output_tokens",
-            "total_timeout_seconds",
-        ):
+        if timeout_successor:
+            from .provider_budget_context_adoption import parse_command
+            from .provider_budget_timeout_successor import TimeoutAdoptionV2
+
             require(
-                getattr(self.service.profile, key) <= getattr(predecessor.profile, key),
-                "MULTISOURCE_LIMIT_INCREASE",
+                bounded_record is not None
+                and isinstance(
+                    parse_command(bounded_record["command"]), TimeoutAdoptionV2
+                ),
+                "MULTISOURCE_TIMEOUT_NOT_ADOPTED",
             )
+            require_timeout_reader(bounded_record, retained_v6)
+        require(
+            self.service.profile.maximum_output_tokens
+            <= predecessor.profile.maximum_output_tokens,
+            "MULTISOURCE_LIMIT_INCREASE",
+        )
+        require(
+            timeout_successor
+            or self.service.profile.total_timeout_seconds
+            <= predecessor.profile.total_timeout_seconds,
+            "MULTISOURCE_LIMIT_INCREASE",
+        )
         for key in ("ledger_id", "allowance_id", "call_cap", "total_cost_cap_microusd"):
             require(
                 getattr(self.service.budget, key) == getattr(predecessor.budget, key),
@@ -380,18 +648,49 @@ class CatalogueMultisourceComposition(CatalogueDialogueComposition):
             self.policy.retainedReaders, self.retained_compositions, strict=True
         ):
             service = composition.service
-            purpose = load_dialogue(ref.policyPath).purpose()
+            version = retained_version(ref)
+            purpose = (
+                load(ref.policyPath)
+                if version == "v6"
+                else load_dialogue(ref.policyPath)
+            ).purpose()
             access = ConversationSourceAccess(
                 automation, self.authorizer, actions.records, service
             )
-            reader = DialogueContextReader(
+            reader_type = (
+                MultisourceContextReader if version == "v6" else DialogueContextReader
+            )
+            reader = reader_type(
                 actions.records,
                 service_for,
-                allowed_profiles=[service.profile.profile_revision_id],
+                allowed_profiles=[s.profile.profile_revision_id for s in services]
+                if version == "v6"
+                else [service.profile.profile_revision_id],
             )
-            service.catalogue_input = DialogueMetadataPort(
-                access, purpose, service, reader, clock=service.clock
-            )
+            if version == "v6":
+                test_read = getattr(app.state, "test_resource_read_policy", None)
+                require(test_read is not None, "MULTISOURCE_TEST_READ_POLICY_REQUIRED")
+                service.catalogue_input = MultisourceMetadataPort(
+                    access,
+                    purpose,
+                    service,
+                    reader,
+                    clock=service.clock,
+                    test_read_policy=test_read,
+                )
+            else:
+                service.catalogue_input = DialogueMetadataPort(
+                    access, purpose, service, reader, clock=service.clock
+                )
+            if version == "v6" or self.service.profile.total_timeout_seconds == 120:
+                readonly = RetainedMultisourceReadService(service)
+                service.catalogue_input.service = readonly
+                replacement = RetainedReadComposition(composition, readonly)
+                self.retained_compositions = tuple(
+                    replacement if value is composition else value
+                    for value in self.retained_compositions
+                )
+        services = (self.service, *(c.service for c in self.retained_compositions))
         access = ConversationSourceAccess(
             automation, self.authorizer, actions.records, self.service
         )
@@ -432,6 +731,7 @@ class CatalogueMultisourceComposition(CatalogueDialogueComposition):
                 c.service.catalogue_input, actions
             )
             for c in self.retained_compositions
+            if c.service.profile.adapter_revision == "v5-catalogue-dialogue"
         }
 
         def retained_selection_for(ctx, conversation, key):
@@ -502,7 +802,8 @@ def build_binding(
                         database_url=database_url,
                         runtime_configuration_path=ref.runtimePath,
                         migrations_path=migrations_path,
-                        catalogue_dialogue=True,
+                        catalogue_dialogue=retained_version(ref) == "v5",
+                        catalogue_multisource=retained_version(ref) == "v6",
                     )
                 )
             result = TestSubjectComposition(
@@ -526,7 +827,8 @@ def build_binding(
                     database_url=database_url,
                     runtime_configuration_path=ref.runtimePath,
                     migrations_path=migrations_path,
-                    catalogue_dialogue=True,
+                    catalogue_dialogue=retained_version(ref) == "v5",
+                    catalogue_multisource=retained_version(ref) == "v6",
                 )
             )
         return CatalogueMultisourceComposition(service, policy_path, retained)
@@ -554,7 +856,15 @@ def reader_spec(path):
 
     for ref in policy.retainedReaders:
         ref.check()
-        retained.append(old_reader_spec(ref.policyPath))
+        if retained_version(ref) == "v6":
+            previous = load(ref.policyPath)
+            require(
+                all(retained_version(x) == "v5" for x in previous.retainedReaders),
+                "MULTISOURCE_RETAINED_V6_ANCESTRY_CHANGED",
+            )
+            retained.append(reader_spec(ref.policyPath))
+        else:
+            retained.append(old_reader_spec(ref.policyPath))
     return MultisourceReaderSpec(
         Path(path),
         policy,

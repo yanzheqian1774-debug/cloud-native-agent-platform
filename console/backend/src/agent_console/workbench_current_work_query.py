@@ -6,7 +6,7 @@ page and construct both counts and rows from the same authorized snapshot.
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .authority_contracts import TrustedRequestContext
 from .resource_use_domain import canonical_digest
@@ -20,8 +20,15 @@ class CurrentWorkQuery(BaseModel):
     query: str = Field(default="", max_length=200)
     state: Literal["all", "waiting", "completed", "answered"] = "all"
     sourceFilter: Literal["all", "conversation"] = "all"
+    projection: Literal["full", "summary", "accepted"] = "full"
     pageSize: int = Field(default=25, ge=1, le=100)
     cursor: str | None = Field(default=None, min_length=1, max_length=2048)
+
+    @model_validator(mode="after")
+    def bounded_acceptance_page(self):
+        if self.projection == "accepted" and self.pageSize > 25:
+            raise ValueError("CURRENT_WORK_ACCEPTANCE_PAGE_TOO_LARGE")
+        return self
 
     def resolved(self, *, verified_development_administrator: bool):
         if self.scopeFilter is not None:
@@ -51,6 +58,11 @@ class CurrentWorkQuery(BaseModel):
                 self.scopeFilter,
                 self.query,
                 self.state,
+                *(
+                    ["projection:" + self.projection]
+                    if self.projection != "full"
+                    else []
+                ),
                 *([self.sourceFilter] if self.sourceFilter != "all" else []),
             ]
         )

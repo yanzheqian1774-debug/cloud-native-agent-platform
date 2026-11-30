@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 async function fixture(page:Page){
  const state={mode:'completed',historyRestricted:false,questionStatusComplete:true,principal:'human:alice',error:false,requests:[] as string[],writes:[] as string[]};
- await page.route('**/api/**',async route=>{
+ await page.route('**/api/workbench/**',async route=>{
   const req=route.request(),url=new URL(req.url()),p=url.pathname;
   if(req.method()!=='GET'){state.writes.push(p);return route.abort()}
   if(p.endsWith('/session'))return route.fulfill({json:{schemaVersion:'workbench-session.v1',principal:{principalId:state.principal,tenantId:'fixture',securityDomain:'isolated'},session:{expiresAt:'2099-01-01'},csrfToken:'fixture'}});
@@ -197,4 +197,21 @@ for(const failure of [true,false])test(`unverified task history never claims zer
  await expect(page.getByText(/共 0 条/)).toHaveCount(0);
  await expect(page.locator('.f3-work-metrics strong').filter({hasText:/^0$/})).toHaveCount(0);
  await expect(page.getByText('历史记录数量待核实',{exact:false})).toBeVisible();
+});
+
+test('authorized summary is visible while history preparation is still pending',async({page})=>{
+ const state=await fixture(page);let release=()=>{};const pending=new Promise<void>(resolve=>{release=resolve});let prepares=0;
+ await page.route('**/api/workbench/v1/conversations/capabilities',route=>route.fulfill({json:{result:{enabled:true,historyReadPreparation:true}}}));
+ await page.route('**/api/workbench/v1/current-work/history-access',async route=>{prepares++;await pending;await route.fulfill({status:503,json:{reasonCode:'HISTORY_UNAVAILABLE'}}).catch(()=>{});});
+ try{
+  await page.goto('/tasks');
+  await expect(page.getByRole('button',{name:'查看任务',exact:true})).toHaveCount(25);
+  expect(prepares).toBe(0);
+  await page.getByRole('button',{name:'查找较早的历史任务'}).click();
+  await expect(page.getByText('正在核对历史记录，先显示当前可读取的任务。')).toBeVisible();
+  expect(state.requests[0]).toContain('projection=summary');expect(prepares).toBe(1);
+  release();await expect(page.getByText('历史记录读取状态尚未核实，当前列表仅包含已有权限可读取的记录。')).toBeVisible();
+  await expect(page.getByRole('button',{name:'查看任务',exact:true})).toHaveCount(25);
+  expect(state.writes).toEqual([]);
+ }finally{release()}
 });

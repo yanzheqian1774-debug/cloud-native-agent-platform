@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from .authority_contracts import AuthorityError
 from .conversation_catalogue_input import require
 from .draft_assistance import DraftScope, draft_invocation_target
 from .test_subject_identity import DOMAIN, NAMESPACE, TEST_SUBJECTS
@@ -131,6 +132,21 @@ def selection_for(app, context):
     )
 
 
+class HistoricalAdmissionReadOwner:
+    """A real original owner usable only by the existing context GET path."""
+
+    def __init__(self, owner):
+        self._owner = owner
+
+    def read(self, context, context_id):
+        return self._owner.read(context, context_id)
+
+    def __getattr__(self, name):
+        if name not in {"configuration", "repository", "experience"}:
+            raise AuthorityError("TEST_SUBJECT_HISTORICAL_READ_ONLY")
+        return getattr(self._owner, name)
+
+
 class SubjectAdmissionOwners:
     """Exact stored originator/config/policy registration, never viewer authority."""
 
@@ -146,6 +162,8 @@ class SubjectAdmissionOwners:
         self.entries = {}
         self.planning = planning
         self.root_digests = {}
+        self.historical_entries = {}
+        self.historical_root_digests = {}
         for leaf, chain, child in rows:
             owners = (
                 *(s.authorization.context_admission for s in chain.services.values()),
@@ -165,13 +183,54 @@ class SubjectAdmissionOwners:
             )
             self.entries[leaf.principal] = owners
             self.root_digests[leaf.principal] = chain.root.experience.policy_digest
+            if (
+                getattr(
+                    getattr(getattr(child, "service", None), "profile", None),
+                    "total_timeout_seconds",
+                    None,
+                )
+                == 120
+            ):
+                current_count = len(chain.services) + 1
+                self.entries[leaf.principal] = (
+                    *owners[:current_count],
+                    *(HistoricalAdmissionReadOwner(x) for x in owners[current_count:]),
+                )
+            historical = getattr(child, "historical_chain", None)
+            if historical is not None:
+                require(
+                    historical.leaf.principal == leaf.principal
+                    and historical.leaf.accountId == leaf.accountId,
+                    "TEST_SUBJECT_HISTORICAL_IDENTITY_CHANGED",
+                )
+                prior = tuple(
+                    s.authorization.context_admission
+                    for s in historical.services.values()
+                )
+                require(
+                    all(
+                        isinstance(x, ContextCallAdmission)
+                        and x.experience.document.subjectId == leaf.principal
+                        for x in prior
+                    ),
+                    "TEST_SUBJECT_HISTORICAL_OWNERS_REQUIRED",
+                )
+                self.historical_entries[leaf.principal] = tuple(
+                    HistoricalAdmissionReadOwner(x) for x in prior
+                )
+                self.historical_root_digests[leaf.principal] = (
+                    historical.root.experience.policy_digest
+                )
         self.entries = MappingProxyType(self.entries)
         self.root_digests = MappingProxyType(self.root_digests)
+        self.historical_entries = MappingProxyType(self.historical_entries)
+        self.historical_root_digests = MappingProxyType(self.historical_root_digests)
 
     def for_row(self, row):
         record = row["record"]
         principal = row["subject_id"]
         registered = self.entries.get(principal, ())
+        historical = self.historical_entries.get(principal, ())
         if record.get("phase", "understanding") == "planning":
             if self.planning.configuration == record.get(
                 "configuration"
@@ -183,10 +242,20 @@ class SubjectAdmissionOwners:
                     "TEST_SUBJECT_ADMISSION_CHANGED",
                 )
                 return self.planning
+            if self.planning.configuration == record.get(
+                "configuration"
+            ) and self.historical_root_digests.get(principal) == record.get(
+                "experience_policy_digest"
+            ):
+                require(
+                    record.get("subject_id") == principal,
+                    "TEST_SUBJECT_ADMISSION_CHANGED",
+                )
+                return HistoricalAdmissionReadOwner(self.planning)
             return None
         matches = [
             owner
-            for owner in registered
+            for owner in (*registered, *historical)
             if owner.configuration == record.get("configuration")
             and owner.experience.understanding_policy_digest
             == record.get("owned_understanding_policy_digest")

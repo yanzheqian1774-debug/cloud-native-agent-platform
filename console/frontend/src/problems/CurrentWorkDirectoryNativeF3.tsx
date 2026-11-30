@@ -23,24 +23,34 @@ export function CurrentWorkDirectoryNative(){
  const group=params.get('group')??(filter==='completed'?'completed':'all'),fixed=group==='fixed',source=group==='conversation'?'conversation':'all';
  const pageNumber=Math.max(1,Number(params.get('page'))||1),requestKey=JSON.stringify([scope,query,filter,cursor,source,group]);
  const [read,setRead]=useState<(Awaited<ReturnType<typeof readDirectoryPage>>&{requestKey:string})|null>(null),[error,setError]=useState(''),[version,setVersion]=useState(0),[clock,setClock]=useState(Date.now);
- const history=useRef<Promise<{partial:boolean;incomplete:boolean;hasMore:boolean;nextConversationId:string|null}>|null>(null);
+ const history=useRef<ReturnType<typeof prepareDirectoryHistory>|null>(null);
+ const [historyRequest,setHistoryRequest]=useState(0),[historyStarted,setHistoryStarted]=useState(false);
  const historyIncomplete=useRef(false);
  const [historyNotice,setHistoryNotice]=useState(''),[nextHistory,setNextHistory]=useState<string|null>(null);
  const main=useRef<HTMLElement>(null),data=read?.requestKey===requestKey?read:null;
  const page=data?.page,viewKey=data?data.viewKey+':'+page?.scopeFilter+':'+group+':'+filter+':'+query:undefined,positionKey=viewKey+':'+cursor;
  function choose(patch:Record<string,string>,replace=false){setRead(null);setError('');const next=new URLSearchParams(params);for(const[k,v]of Object.entries(patch)){if(v)next.set(k,v);else next.delete(k)}setParams(next,{replace})}
- function refresh(){history.current=null;historyIncomplete.current=false;setNextHistory(null);setRead(null);setError('');setVersion(v=>v+1)}
+ function refresh(){setHistoryStarted(false);history.current=null;historyIncomplete.current=false;setNextHistory(null);setRead(null);setError('');setHistoryNotice('');setHistoryRequest(v=>v+1);setVersion(v=>v+1)}
+ useEffect(()=>{
+  if(!history.current)return;
+  let live=true;
+  setHistoryNotice('正在核对历史记录，先显示当前可读取的任务。');
+  void history.current.then(result=>{
+   if(!live)return;
+   historyIncomplete.current ||= result.incomplete;
+   setNextHistory(result.nextConversationId);
+   setHistoryNotice(historyIncomplete.current||result.partial||result.hasMore?'部分历史记录的读取权限尚未恢复，当前列表仅包含可读取的记录。':'');
+   if(result.prepared)setVersion(v=>v+1);
+  }).catch(()=>{if(live){historyIncomplete.current=true;setNextHistory(null);setHistoryNotice('历史记录读取状态尚未核实，当前列表仅包含已有权限可读取的记录。');}});
+  return()=>{live=false};
+ },[historyRequest]);
  useEffect(()=>{
   if(selected||fixed)return;
   const controller=new AbortController();let live=true,poll:ReturnType<typeof setTimeout>|undefined;
   const expired=()=>{live=false;controller.abort();setRead(null);setError('登录已失效，请重新登录。')};
   window.addEventListener('workbench-session-expired',expired);
   const debounce=setTimeout(()=>{setRead(null);setError('');void (async()=>{
-    if(!history.current)history.current=prepareDirectoryHistory();
-    try{const result=await history.current;if(live){historyIncomplete.current ||= result.incomplete;setNextHistory(result.nextConversationId);setHistoryNotice(historyIncomplete.current||result.partial||result.hasMore?'部分历史记录的读取权限尚未恢复，当前列表仅包含可读取的记录。':'');}}
-    catch{if(live){historyIncomplete.current=true;setNextHistory(null);setHistoryNotice('历史记录读取状态尚未核实，当前列表仅包含已有权限可读取的记录。');}}
-    if(!live)throw new Error('读取已结束');
-    return readDirectoryPage({scope,query,state:filter,cursor,source},controller.signal);
+    return readDirectoryPage({scope,query,state:filter,cursor,source,projection:'summary'},controller.signal);
    })().then(value=>{
    if(!live)return;setRead({...value,requestKey});setError('');
    if(value.page.items.some(i=>['PENDING','RUNNING','CANCEL_REQUESTED'].includes(i.executionState)))poll=setTimeout(()=>{if(live&&document.visibilityState==='visible')setVersion(v=>v+1)},10000);
@@ -64,7 +74,8 @@ export function CurrentWorkDirectoryNative(){
   <header className="f3-work-heading"><div><small>MY WORK</small><h1>{selected?'任务详情':'我的任务'}</h1><p>看清正在推进的工作，及时处理阻塞。</p></div>{selected?<button onClick={()=>choose({work:'',origin:'',workView:''})}>返回我的任务</button>:<Link className="f3-work-primary" to="/work">发起新工作</Link>}</header>
 
   {selected?<SelectedWork key={selected+':'+origin+':'+version} digest={selected} origin={origin} version={version} now={clock}/>:<>
-   {!fixed&&historyNotice&&<div role="status"><p>{historyNotice}</p>{nextHistory&&<button onClick={()=>{history.current=prepareDirectoryHistory(nextHistory);setNextHistory(null);setRead(null);setVersion(v=>v+1)}}>继续核对更早的历史记录</button>}</div>}
+   {!fixed&&!historyStarted&&<p><button onClick={()=>{setHistoryStarted(true);history.current=prepareDirectoryHistory();setHistoryRequest(v=>v+1)}}>查找较早的历史任务</button><small>按需核对下一批历史记录；当前任务无需等待。</small></p>}
+   {!fixed&&historyNotice&&<div role="status"><p>{historyNotice}</p>{nextHistory&&<button onClick={()=>{history.current=prepareDirectoryHistory(nextHistory);setNextHistory(null);setHistoryRequest(v=>v+1)}}>继续核对更早的历史记录</button>}</div>}
    {!fixed&&page&&<section className="f3-work-metrics" aria-label="任务记录概览">{[['筛选内任务',historyNotice?'待核实':page.total,scopeLabel],['待补充任务',!historyNotice&&page.questionStatusComplete===true?page.counts.waiting:'待核实',page.questionStatusComplete===true?'正在执行任务中的有效追问':'部分任务的追问状态暂不可读取'],['执行完成',historyNotice?'待核实':page.counts.completed,'业务结论另行核验'],['固定工作','—','尚未汇入本列表']].map(([label,count,hint])=><article key={label}><span>{label}</span><strong>{count}</strong><small>{hint}</small></article>)}</section>}
    <div className="f3-work-toolbar"><nav aria-label="我的任务分组">{[['all','全部任务'],['conversation','会话发起'],['fixed','固定工作'],['completed','已完成']].map(([id,label])=><button key={id} aria-pressed={group===id} onClick={()=>choose({group:id,filter:id==='completed'?'completed':'all',cursor:'',page:''})}>{label}</button>)}</nav><label>搜索工作<input disabled={fixed} value={query} onChange={e=>choose({q:e.target.value,cursor:'',page:''},true)} placeholder="按目标或任务名称搜索"/></label>{!fixed&&<div className="f3-native-scope"><label>查看范围 <select aria-label="查看范围" value={scope||page?.scopeFilter||''} onChange={e=>{saveViewString(data?.viewKey,'scope',e.target.value);choose({scope:e.target.value,cursor:'',page:''})}}><option value="" disabled>正在核对</option><option value="visible">当前可见</option><option value="initiated">我发起的</option></select></label>{group!=='completed'&&<label className="f3-work-status-filter">状态筛选 <select aria-label="任务状态" value={filter} onChange={e=>choose({filter:e.target.value,cursor:'',page:''})}><option value="all">全部状态</option><option value="waiting">待补充任务</option><option value="answered">已有回答</option></select></label>}<p>{scopeLabel} · 按当前权限读取执行记录。固定工作尚未汇入。</p><button onClick={refresh}>重新读取</button></div>}</div>
 

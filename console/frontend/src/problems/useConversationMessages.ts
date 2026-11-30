@@ -19,7 +19,7 @@ export function useConversationMessages(id:string|null,session:WorkbenchSession,
   if(!id||invalid.current)return;
   links.current?.abort();const controller=new AbortController();links.current=controller;const token=epoch.current;setLinksReady(false);setLinksNotice('');
   try{
-   const [value]=await Promise.all([readConversationWorkLinks(id,controller.signal),verify(controller.signal)]);await verify(controller.signal);
+   const value=await readConversationWorkLinks(id,controller.signal);await verify(controller.signal);
    if(!mounted.current||token!==epoch.current||controller.signal.aborted||invalid.current)return;
    if(value.conversation.conversation_id!==id)throw Error('CONVERSATION_RESPONSE_MISMATCH');
    setData(current=>current?{...current,conversation:value.conversation.version>current.conversation.version?value.conversation:current.conversation,links:value.links}:current);setLinksReady(true);
@@ -28,7 +28,7 @@ export function useConversationMessages(id:string|null,session:WorkbenchSession,
  const reloadCapability=useCallback(async()=>{
   if(!id||invalid.current||!pagedHistory)return;
   capability.current?.abort();const controller=new AbortController();capability.current=controller;const token=epoch.current;setCapabilityReady(false);setCapabilityNotice('');
-  try{const [value]=await Promise.all([readCapabilityConversationContext(id,controller.signal),verify(controller.signal)]);await verify(controller.signal);
+  try{const value=await readCapabilityConversationContext(id,controller.signal);await verify(controller.signal);
    if(!mounted.current||token!==epoch.current||controller.signal.aborted||invalid.current)return;
    if(value.conversation?.conversation_id!==id||!Number.isSafeInteger(value.conversation.version)||!(value.message===null||value.message&&typeof value.message.message_id==='string'&&value.message.kind==='SOURCE'&&(value.message.facts?.readable===false||value.message.facts?.source?.kind==='CAPABILITY')))throw Error('CONVERSATION_CAPABILITY_CONTEXT_MISMATCH');
    setCapabilityMessage(value.message);setCapabilityVersion(value.conversation.version);setCapabilityReady(true);
@@ -38,7 +38,7 @@ export function useConversationMessages(id:string|null,session:WorkbenchSession,
   if(!id||invalid.current)return;
   const token=++epoch.current;latest.current?.abort();older.current?.abort();setOlderBusy(false);setOlderError('');const controller=new AbortController();latest.current=controller;setError('');
   try{
-   const [result]=await Promise.all([pagedHistory?readConversationMessages(id,position?.cursor,controller.signal):conversationRequest<PrivateConversation>('/'+encodeURIComponent(id),undefined,undefined,controller.signal),verify(controller.signal)]);
+   const result=await (pagedHistory?readConversationMessages(id,position?.cursor,controller.signal):conversationRequest<PrivateConversation>('/'+encodeURIComponent(id),undefined,undefined,controller.signal));
    const value=pagedHistory?result as Awaited<ReturnType<typeof readConversationMessages>>:{...result,page:{hasMore:false,nextCursor:null}};await verify(controller.signal);
    if(!mounted.current||token!==epoch.current||controller.signal.aborted||invalid.current)return;
    if(value.conversation?.conversation_id!==id||!Array.isArray(value.messages)||typeof value.page?.hasMore!=='boolean'||value.page.hasMore&&!value.page.nextCursor)throw Error('CONVERSATION_RESPONSE_MISMATCH');
@@ -56,7 +56,7 @@ export function useConversationMessages(id:string|null,session:WorkbenchSession,
   const token=epoch.current,controller=new AbortController();older.current=controller;setOlderBusy(true);setOlderError('');
   try{
    const before=page.nextCursor;
-   const [value]=await Promise.all([readConversationMessages(id,before,controller.signal),verify(controller.signal)]);await verify(controller.signal);
+   const value=await readConversationMessages(id,before,controller.signal);await verify(controller.signal);
    if(!mounted.current||token!==epoch.current||controller.signal.aborted||invalid.current)return;
    if(value.conversation.conversation_id!==id||value.page.hasMore&&(!value.page.nextCursor||value.page.nextCursor===before))throw Error('CONVERSATION_CURSOR_DID_NOT_ADVANCE');
    for(const message of value.messages)if(!messageCursors.current.has(message.message_id))messageCursors.current.set(message.message_id,value.page.resumeCursor??before);

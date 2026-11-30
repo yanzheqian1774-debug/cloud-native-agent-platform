@@ -35,7 +35,17 @@ from test_owned_conversation_understanding import successor
 
 
 def budget_services(
-    e, tmp, tls, request, monkeypatch, *, extra_context_roots=None, planning_root=False
+    e,
+    tmp,
+    tls,
+    request,
+    monkeypatch,
+    *,
+    extra_context_roots=None,
+    planning_root=False,
+    byte_cap_transition=False,
+    source_model9=False,
+    authorization_digest=None,
 ):
     _credential_file(tmp)
     (tmp / "pepper").write_text("isolated-only-pepper-not-a-production-secret")
@@ -48,6 +58,13 @@ def budget_services(
         tls=tls,
         extra_context_roots=extra_context_roots,
         planning_root=planning_root,
+        byte_cap_transition=byte_cap_transition,
+        source_model9=source_model9,
+        **(
+            {"authorization_digest": authorization_digest}
+            if authorization_digest is not None
+            else {}
+        ),
     )
     receipt = prepare(b.owner, b.command)
     assert receipt["schemaVersion"] == "provider-budget-context-adoption.v2"

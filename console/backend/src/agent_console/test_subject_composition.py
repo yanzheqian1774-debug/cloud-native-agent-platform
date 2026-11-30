@@ -7,7 +7,11 @@ from types import MappingProxyType
 from starlette.datastructures import State
 
 from .catalogue_dialogue_runtime import CatalogueDialogueComposition
-from .catalogue_multisource_runtime import CatalogueMultisourceComposition
+from .catalogue_multisource_runtime import (
+    CatalogueMultisourceComposition,
+    retained_version,
+    subject_root_continuation,
+)
 from .conversation_catalogue_input import require
 from .test_subject_context_chain import attach_budget_subject, build_chain
 from .test_subject_dispatch import ExactSubjectServices, SubjectServices
@@ -57,6 +61,164 @@ def load_subject_set(path):
         )
         pin.read()
     return value
+
+
+def require_subject_root_derivation(old, new, chain):
+    """Only the deterministic new V6 policy-pin closure changes a finite actor."""
+    require(
+        old.principal == new.principal != "human:demo323-approver"
+        and old.accountId == new.accountId
+        and old.retainedBusinessPolicies == new.retainedBusinessPolicies
+        and {k: v for k, v in old.budgetPolicies.items() if k != "V6"}
+        == {k: v for k, v in new.budgetPolicies.items() if k != "V6"},
+        "TEST_SUBJECT_ROOT_PERIMETER_CHANGED",
+    )
+    before, after = old.experiencePolicy.read(), new.experiencePolicy.read()
+    expected = dict(before)
+    require(
+        before.get("schemaVersion") == "f3-conversation-experience.v4-test-subjects"
+        and old.budgetPolicies["V6"].sha256 in before["subjectAuthorizationDigests"],
+        "TEST_SUBJECT_ROOT_ORIGINAL_AUTHORIZATION_REQUIRED",
+    )
+    expected["subjectAuthorizationDigests"] = [
+        new.budgetPolicies["V6"].sha256 if x == old.budgetPolicies["V6"].sha256 else x
+        for x in before["subjectAuthorizationDigests"]
+    ]
+    require(after == expected, "TEST_SUBJECT_ROOT_DERIVATION_CHANGED")
+    for kind in PHASES[1:]:
+        a, b = old.phasePolicies[kind].read(), new.phasePolicies[kind].read()
+        allowed = {
+            "predecessorUnderstandingPolicyDigest",
+            "predecessorRoutingPolicyDigest",
+        }
+        require(
+            {k: v for k, v in a.items() if k not in allowed}
+            == {k: v for k, v in b.items() if k not in allowed},
+            "TEST_SUBJECT_PHASE_PERIMETER_CHANGED",
+        )
+    before, after = old.ownedBusinessPolicy.read(), new.ownedBusinessPolicy.read()
+    expected = dict(before)
+    expected.update(
+        rootPolicyDigest=chain.root.experience.policy_digest,
+        rootUnderstandingPolicyDigest=chain.root.experience.understanding_policy_digest,
+        adoptionPolicyDigest=chain.services[
+            "STRUCTURED"
+        ].authorization.context_admission.experience.understanding_policy_digest,
+        subjectAuthorizationDigest=new.budgetPolicies["V6"].sha256,
+    )
+    require(after == expected, "TEST_SUBJECT_OWNED_PERIMETER_CHANGED")
+
+
+class SubjectHistoricalBusinessRead:
+    """Expose only same-actor history reads from a real original work reader."""
+
+    def __init__(self, reader):
+        self._reader = reader
+
+    @property
+    def policy(self):
+        return self._reader.policy
+
+    @property
+    def path(self):
+        return self._reader.path
+
+    @property
+    def retained_read_only(self):
+        return True
+
+    def work(self, c, context, problem, **kwargs):
+        require(kwargs.get("history") is True, "HISTORY_ONLY")
+        require(
+            context.principal_id == self.policy.subjectId
+            and (context.scope.tenant_id, context.scope.security_domain)
+            == (self.policy.tenantId, self.policy.securityDomain),
+            "OWNED_BUSINESS_SCOPE_DENIED",
+        )
+        return self._reader.work(c, context, problem, **kwargs)
+
+    def planning_basis(self, *_args, **_kwargs):
+        require(False, "HISTORY_ONLY")
+
+
+def attach_historical_business_reader(child, chain):
+    """Exact old same-actor Owned history, without compatibility override."""
+    from .catalogue_business_work_reader import CatalogueBusinessWorkReader
+    from .owned_business_policy import OwnedBusinessPolicy
+    from .task_delegation import digest
+
+    historical = getattr(child, "historical_chain", None)
+    if historical is None:
+        return
+    old_leaf = historical.leaf
+    current = child.owner.work_reader
+    old_leaf.ownedBusinessPolicy.read()
+    old_policy = OwnedBusinessPolicy.load(old_leaf.ownedBusinessPolicy.path)
+    require(
+        old_policy.rootPolicyDigest == historical.root.experience.policy_digest
+        and old_policy.rootUnderstandingPolicyDigest
+        == historical.root.experience.understanding_policy_digest
+        and old_policy.adoptionPolicyDigest
+        == historical.services[
+            "STRUCTURED"
+        ].authorization.context_admission.experience.understanding_policy_digest
+        and old_policy.subjectAuthorizationDigest
+        == old_leaf.budgetPolicies["V6"].sha256,
+        "TEST_SUBJECT_HISTORICAL_BUSINESS_POLICY_CHANGED",
+    )
+    require(
+        old_leaf.principal == chain.leaf.principal == current.policy.subjectId
+        and old_leaf.accountId == chain.leaf.accountId == current.policy.accountId
+        and not current.retained_history
+        and old_policy.subjectId == old_leaf.principal
+        and old_policy.accountId == old_leaf.accountId,
+        "TEST_SUBJECT_HISTORICAL_BUSINESS_IDENTITY_CHANGED",
+    )
+    expected = old_policy.model_dump(mode="json")
+    expected.update(
+        rootPolicyDigest=chain.root.experience.policy_digest,
+        rootUnderstandingPolicyDigest=chain.root.experience.understanding_policy_digest,
+        adoptionPolicyDigest=chain.services[
+            "STRUCTURED"
+        ].authorization.context_admission.experience.understanding_policy_digest,
+        subjectAuthorizationDigest=chain.leaf.budgetPolicies["V6"].sha256,
+    )
+    require(
+        current.policy.model_dump(mode="json") == expected,
+        "TEST_SUBJECT_HISTORICAL_BUSINESS_PERIMETER_CHANGED",
+    )
+    original = [
+        c.service.authorization.context_admission
+        for c in child.retained_compositions
+        if c.service.profile.adapter_revision == "v6-catalogue-multisource"
+    ]
+    require(
+        len(original) == 1
+        and original[0].experience.root is historical.root
+        and original[0].experience.understanding_policy_digest
+        == digest(old_leaf.currentPolicy.read()),
+        "TEST_SUBJECT_HISTORICAL_BUSINESS_ROOT_CHANGED",
+    )
+    retained = CatalogueBusinessWorkReader(
+        old_leaf.ownedBusinessPolicy.path,
+        current.authorization,
+        current.generation,
+        current.recovery_epoch,
+        catalogue_admission=original[0],
+        selection=current.selection,
+        _retained_read_only=True,
+        environment=current.environment,
+    )
+    require(
+        retained.policy == old_policy and retained.retained_read_only,
+        "TEST_SUBJECT_HISTORICAL_BUSINESS_READER_CHANGED",
+    )
+    # Existing work(history=True) selects by the saved exact policyDigest and
+    # performs all original current-account/READ/revocation/source/Plan checks.
+    # Neither compatible_history nor any immutable policy is altered.
+    current.retained_history[old_policy.digest] = SubjectHistoricalBusinessRead(
+        retained
+    )
 
 
 class SubjectBusinessDispatcher:
@@ -168,6 +330,48 @@ class TestSubjectComposition(CatalogueDialogueComposition):
                 retained,
                 allow_local_https_mock=self.allow_local_https_mock,
             )
+            continuity = subject_root_continuation(child.policy)
+            historical_chain = None
+            if continuity is not None:
+                old_group = load_subject_set(continuity.oldSubjectSet.path)
+                require(
+                    old_group.runtimeFiles == self.policy.runtimeFiles
+                    and continuity.principal == leaf.principal
+                    and continuity.accountId == leaf.accountId
+                    and continuity.newExperiencePolicy == leaf.experiencePolicy
+                    and continuity.newPhasePolicies == leaf.phasePolicies
+                    and continuity.newOwnedBusinessPolicy == leaf.ownedBusinessPolicy,
+                    "TEST_SUBJECT_HISTORICAL_CONTINUITY_CHANGED",
+                )
+                originals = [
+                    x for x in old_group.leaves if x.principal == leaf.principal
+                ]
+                require(
+                    len(originals) == 1, "TEST_SUBJECT_HISTORICAL_ORIGINATOR_REQUIRED"
+                )
+                old_leaf = originals[0]
+                require(
+                    old_leaf.accountId == leaf.accountId,
+                    "TEST_SUBJECT_HISTORICAL_ACCOUNT_CHANGED",
+                )
+                old_readers = [
+                    x
+                    for x in child.policy.retainedReaders
+                    if retained_version(x) == "v6"
+                ]
+                require(
+                    len(old_readers) == 1
+                    and str(old_readers[0].runtimePath) == old_group.currentRuntime.path
+                    and old_readers[0].runtimeSha256 == old_group.currentRuntime.sha256
+                    and str(old_readers[0].policyPath) == old_leaf.currentPolicy.path
+                    and old_readers[0].policySha256 == old_leaf.currentPolicy.sha256,
+                    "TEST_SUBJECT_HISTORICAL_EXACT_READER_REQUIRED",
+                )
+                require_subject_root_derivation(old_leaf, leaf, chain)
+                historical_chain = build_chain(
+                    old_leaf, self.templates, root, authorizer
+                )
+                child.historical_chain = historical_chain
             # The byte-cap gate must see this exact actor's trusted V6 budget
             # policy, never the shared construction template's reviewer donor.
             from .provider_budget_subject_basis import configure_subject_basis
@@ -184,7 +388,7 @@ class TestSubjectComposition(CatalogueDialogueComposition):
                 grant_service=grants,
             )
             # Ref pins are checked by the original constructor/before_routes.
-            bind = child.before_routes(
+            arguments = (
                 chain.root,
                 chain.services["STRUCTURED"],
                 grants,
@@ -192,6 +396,12 @@ class TestSubjectComposition(CatalogueDialogueComposition):
                 legacy_binding,
                 planning_budget_owner,
             )
+            if historical_chain is None:
+                bind = child.before_routes(*arguments)
+            else:
+                bind = child.before_routes(
+                    *arguments, historical_chain=historical_chain
+                )
             attach_budget_subject(
                 child.admission,
                 current.budget,
@@ -199,10 +409,15 @@ class TestSubjectComposition(CatalogueDialogueComposition):
                 grants,
             )
             for old in retained:
+                if old.service.profile.adapter_revision == "v6-catalogue-multisource":
+                    # Historical exact reader only: never issue V5 or new-V6 rights.
+                    continue
                 attach_budget_subject(
                     old.service.authorization.context_admission,
                     old.service.budget,
-                    leaf.budgetPolicies["V5"],
+                    (
+                        historical_chain.leaf if historical_chain is not None else leaf
+                    ).budgetPolicies["V5"],
                     grants,
                 )
             self.children.append((leaf, chain, child))
@@ -287,6 +502,7 @@ class TestSubjectComposition(CatalogueDialogueComposition):
                 )
             finally:
                 automation.owned_business = old
+            attach_historical_business_reader(child, chain)
             rows.append(
                 SubjectServices(
                     leaf.principal,

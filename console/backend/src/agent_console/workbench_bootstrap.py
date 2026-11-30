@@ -881,7 +881,11 @@ def build_workbench_composition(
             from .workbench_current_work import operations as current_work_operations
 
             current_work_routes = current_work_operations(
-                WorkbenchCursorCodec(foundation.continuation_owner.signing_key)
+                WorkbenchCursorCodec(foundation.continuation_owner.signing_key),
+                delivery_acceptance_enabled=os.environ.get(
+                    "PREPARED_DELIVERY_ACCEPTANCE_ENABLED"
+                )
+                == "true",
             )
 
         directory_routes = ()

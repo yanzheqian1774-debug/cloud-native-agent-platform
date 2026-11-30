@@ -56,12 +56,14 @@ def test_64kb_normal_whole_app_three_subjects(
     def bounded_setup(*args, **kwargs):
         return original_setup(
             *args,
-            **kwargs,
-            source_model9=True,
-            byte_cap_transition=True,
-            authorization_digest=(
-                "c59064288262b1227c0280bf504d463d58f1146d85cedeb289694402c1f29a6c"
-            ),
+            **{
+                **kwargs,
+                "source_model9": True,
+                "byte_cap_transition": True,
+                "authorization_digest": (
+                    "c59064288262b1227c0280bf504d463d58f1146d85cedeb289694402c1f29a6c"
+                ),
+            },
         )
 
     def real_read(c, owner, **kwargs):

@@ -54,7 +54,7 @@ test('simple answer refresh and followup use original conversation without task 
 
 test('necessary clarification uses fixed input without premature resource discovery',async({page})=>{
  const state=await directFixture(page,'NEEDS_CLARIFICATION');await page.goto('/work?conversation=direct');
- await expect(page.getByRole('heading',{name:'有一点需要确认'})).toBeVisible();await expect(page.getByLabel('补充说明',{exact:true})).toBeVisible();expect(state.sources).toBe(0);
+ await expect(page.getByText('你希望核对哪一份资料？',{exact:true})).toBeVisible();await expect(page.getByRole('heading',{name:'有一点需要确认'})).toHaveCount(0);await expect(page.getByLabel('补充说明',{exact:true})).toBeVisible();expect(state.sources).toBe(0);
  await page.getByLabel('补充说明',{exact:true}).fill('核对上线交接说明的方法');await page.getByRole('button',{name:'发送补充',exact:true}).click();
  await expect(page.locator('#conversation-message-a2')).toBeVisible();expect(state.calls).toHaveLength(2);expect(state.sources).toBe(0);
  expect(state.calls[1].parentContextId).toBe('context');expect(state.calls[1].predecessorInvocationId).toBe('invocation-1');
@@ -83,11 +83,11 @@ test('unknown original request is read once and never automatically replayed',as
 
 test('settled format failure is not a clarification and does not discover resources',async({page})=>{
  const state=await directFixture(page,'FORMAT_FAILURE');await page.goto('/work?conversation=direct');
- await expect(page.getByRole('heading',{name:'理解未成功',exact:true})).toBeVisible();
+ await expect(page.getByRole('alert',{name:'理解结果未通过校验'})).toBeVisible();await expect(page.getByRole('heading',{name:'理解未成功',exact:true})).toHaveCount(0);
  await expect(page.getByRole('alert',{name:'理解结果未通过校验'})).toContainText('不需要你重复描述问题');
  await expect(page.getByLabel('补充说明',{exact:true})).toBeHidden();
  expect(state.calls).toHaveLength(1);expect(state.sources).toBe(0);
- await page.reload();await expect(page.getByRole('heading',{name:'理解未成功',exact:true})).toBeVisible();
+ await page.reload();await expect(page.getByRole('alert',{name:'理解结果未通过校验'})).toBeVisible();await expect(page.getByRole('heading',{name:'理解未成功',exact:true})).toHaveCount(0);
  expect(state.calls).toHaveLength(1);expect(state.sources).toBe(0);
 });
 
@@ -95,7 +95,7 @@ test('recovery of settled failure retains an explicit retry without dispatching'
  const state=await directFixture(page);state.journal.state={...state.journal.state,understandingProtocol:3,pending:'understanding'};
  state.lastResult={state:'FAILED',resultKind:null,reasonCode:'OUTPUT_SCHEMA_INVALID',settlementStatus:'ESTIMATE_SETTLED',localWorkerState:'REAPED',invocationId:'failed-1',conversationDelivery:{state:'NOT_COMPLETED'}};
  await page.goto('/work?conversation=direct');
- await expect(page.getByRole('heading',{name:'理解未成功',exact:true})).toBeVisible();
+ await expect(page.getByRole('alert',{name:'理解结果未通过校验'})).toBeVisible();await expect(page.getByRole('heading',{name:'理解未成功',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'沿用原问题重新理解'})).toBeVisible();
  expect(state.calls).toHaveLength(0);expect(state.sources).toBe(0);expect(state.recoveries).toBe(1);
 });
@@ -184,16 +184,15 @@ test('conversation reading width stays bounded and composer aligned across viewp
  expect(state.calls).toHaveLength(1);
 });
 
-test('narrow conversation exposes existing progress through explicit toggle',async({page})=>{
+test('narrow unstarted conversation has no business progress toggle',async({page})=>{
  const state=await directFixture(page);state.journal.state={...state.journal.state,phase:'UNDERSTAND',understandingProtocol:3,pending:'understanding'};
  state.lastResult={state:'OUTCOME_UNKNOWN',invocationId:'unknown-1',resultKind:null};
  await page.setViewportSize({width:980,height:900});await page.goto('/work?conversation=direct');
- const toggle=page.getByRole('button',{name:'展开工作进展'});await expect(toggle).toBeVisible();await toggle.click();await expect(page.getByRole('button',{name:'收起工作进展'})).toHaveAttribute('aria-expanded','true');
- await expect(page.locator('.f3-rail-content')).toBeVisible();expect(state.calls).toHaveLength(0);
+ await expect(page.getByRole('button',{name:'展开工作进展'})).toBeHidden();await expect(page.locator('.f3-progress-rail')).toBeHidden();await expect(page.getByText('这次回复已停止，暂时无法确认最终结果。原提问和记录已保留。')).toBeVisible();expect(state.calls).toHaveLength(0);
 });
 
 
-test('narrow progress preserves bottom composer draft and reading position',async({page},testInfo)=>{
+test('narrow unstarted dialogue preserves bottom composer draft and reading position',async({page},testInfo)=>{
  const state=await directFixture(page);state.journal.state={...state.journal.state,phase:'UNDERSTAND',understandingProtocol:3,pending:'understanding'};
  state.messages.unshift(...Array.from({length:20},(_,i)=>({message_id:'history-'+i,content:'已保存的上下文记录 '+i,author_id:'human:ordinary',disposition:'GOAL_RECORDED'})));
  state.lastResult={state:'OUTCOME_UNKNOWN',invocationId:'unknown-1',resultKind:null};
@@ -202,11 +201,10 @@ test('narrow progress preserves bottom composer draft and reading position',asyn
   const input=page.getByLabel('暂存补充',{exact:true});await expect(input).toBeVisible();await input.fill('关闭进展后继续这份草稿');
   const geometry=()=>page.evaluate(()=>{const dock=document.querySelector('.f3-composer-dock')!.getBoundingClientRect(),stream=document.querySelector('.px-message-stream')!;return {bottom:dock.bottom,top:dock.top,scroll:stream.scrollTop,height:stream.clientHeight,streamTop:stream.getBoundingClientRect().top,railBottom:document.querySelector('.f3-progress-rail')!.getBoundingClientRect().bottom}});
   await page.locator('.px-message-stream').evaluate(e=>{e.scrollTop=120});
-  const before=await geometry();expect(before.scroll).toBeGreaterThan(0);await page.getByRole('button',{name:'展开工作进展'}).click();
-  await expect(page.locator('.f3-rail-content')).toBeVisible();const expanded=await geometry();
+  const before=await geometry();expect(before.scroll).toBeGreaterThan(0);await expect(page.getByRole('button',{name:'展开工作进展'})).toBeHidden();const expanded=await geometry();
   expect(Math.abs(expanded.bottom-before.bottom)).toBeLessThanOrEqual(1);expect(expanded.bottom).toBeGreaterThan(870);expect(expanded.height).toBeGreaterThan(100);expect(expanded.streamTop).toBeGreaterThanOrEqual(expanded.railBottom);
   await page.screenshot({path:testInfo.outputPath('progress-expanded-'+width+'.png')});
-  await page.getByRole('button',{name:'收起工作进展'}).click();await expect(input).toHaveValue('关闭进展后继续这份草稿');
+  await expect(input).toHaveValue('关闭进展后继续这份草稿');
   const after=await geometry();expect(Math.abs(after.scroll-before.scroll)).toBeLessThanOrEqual(1);expect(Math.abs(after.bottom-before.bottom)).toBeLessThanOrEqual(1);
  }
  expect(state.calls).toHaveLength(0);expect(state.writes).toEqual([]);
@@ -235,7 +233,7 @@ for(const code of ['CONTEXT_ADMISSION_SOURCE_MISMATCH','PLANNING_OUTPUT_SOURCE_M
  await page.setViewportSize({width:1440,height:1000});
  const state=await directFixture(page);
  // Fault-injected saved planning state; this does not verify real intent routing.
- state.journal.state={...state.journal.state,phase:'PLAN',pending:'planning',error:'Error: '+code};
+ state.journal.state={...state.journal.state,phase:'PLAN',problem:{business_problem_id:'existing-problem'},pending:'planning',error:'Error: '+code};
  await page.goto('/work?conversation=direct');
  const alert=page.getByRole('alert').filter({hasText:'方案使用的资料与本次已确认的资料不一致'});
  await expect(alert).toBeVisible();

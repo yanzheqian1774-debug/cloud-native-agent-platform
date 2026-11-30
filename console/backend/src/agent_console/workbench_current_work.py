@@ -11,8 +11,9 @@ from .workbench_current_work_snapshot import read_current_work_snapshot
 
 
 class CurrentWorkDirectory:
-    def __init__(self, cursors):
+    def __init__(self, cursors, *, delivery_acceptance_enabled=False):
         self.cursors = cursors
+        self.delivery_acceptance_enabled = delivery_acceptance_enabled
 
     def __call__(self, call):
         administrator = for_call(call)
@@ -57,7 +58,7 @@ class CurrentWorkDirectory:
             call,
             selected,
             verified_administrator=administrator,
-            include_outcomes=single_page,
+            include_outcomes=single_page and query.projection == "full",
         )
         page = directory_page(
             items,
@@ -68,7 +69,13 @@ class CurrentWorkDirectory:
             recovery_epoch=epoch,
             read_at=read_at,
         )
-        if single_page:
+        if query.projection == "accepted":
+            from .workbench_current_work_acceptance import acceptance_page
+
+            return acceptance_page(
+                call, selected, page, enabled=self.delivery_acceptance_enabled
+            )
+        if single_page or query.projection == "summary":
             return page
         # Only visible rows expose business outcomes. Keep global run/question
         # counts independent from per-page evidence reads and outcome checks.
@@ -86,7 +93,7 @@ class CurrentWorkDirectory:
         return page
 
 
-def operations(cursors):
+def operations(cursors, *, delivery_acceptance_enabled=False):
     return (
         WorkbenchOperation(
             name="LIST_CURRENT_WORK",
@@ -95,6 +102,8 @@ def operations(cursors):
             request_model=None,
             query_model=CurrentWorkQuery,
             grant_builder=lambda context, path, payload, query: (),
-            handler=CurrentWorkDirectory(cursors),
+            handler=CurrentWorkDirectory(
+                cursors, delivery_acceptance_enabled=delivery_acceptance_enabled
+            ),
         ),
     )

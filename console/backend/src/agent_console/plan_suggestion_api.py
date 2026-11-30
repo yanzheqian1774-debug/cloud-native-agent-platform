@@ -157,6 +157,19 @@ def install_planning_invocations(
                 ),
             )
 
+        @app.get(f"{PREFIX}/planning-v2/usage")
+        def usage_directory(
+            request: Request, after: str | None = None, limit: int = 25
+        ):
+            from .provider_usage_directory import read_usage_directory
+
+            return invoke(
+                request,
+                lambda service, principal: read_usage_directory(
+                    service, principal, after=after, limit=limit
+                ),
+            )
+
         @app.get(f"{PREFIX}/planning-v2/invocations/{{invocation_id}}/usage")
         def usage(request: Request, invocation_id: str):
             def read_usage(service, principal):

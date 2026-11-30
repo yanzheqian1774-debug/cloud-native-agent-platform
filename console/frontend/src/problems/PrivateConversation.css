@@ -256,4 +256,25 @@
 .f3-conversation .fixed-question-actions button{background:#fff;color:#315db8;border:1px solid #c5d5f2}
 
 /* An exact question owner keeps its original composer; the waiting draft never answers it. */
-.f3-composer-dock > div:first-child:has(textarea) ~ .f3-waiting-composer{display:none}
+.f3-composer-dock > div:first-child:has(textarea) ~ .f3-waiting-composer,
+.f3-composer-dock > div > div:first-child:has(textarea) ~ .f3-waiting-composer{display:none}
+
+/* Ordinary dialogue is message content, not an unstarted business-work card. */
+.px-shell.journey-shell .f3-conversation .private-message[data-assistant=true]{align-items:flex-start}
+.f3-conversation .private-message[data-assistant=true] .private-message-group{align-items:flex-start}
+.f3-conversation .private-message[data-assistant=true] .conversation-message-identity{justify-content:flex-start}
+.f3-conversation .private-message[data-assistant=true] .conversation-message-avatar{order:0}
+.f3-conversation .private-message[data-assistant=true] .conversation-message-author{order:1}
+.f3-conversation .private-message[data-assistant=true] time{order:2}
+.px-shell.journey-shell .f3-conversation .private-message[data-assistant=true] .private-user{background:#fff;border-color:var(--px-line);border-radius:12px 12px 12px 3px}
+.f3-conversation .conversation-dialogue .conversation-assistant-bubble{border:0;background:transparent;padding:0;max-width:86%}
+.f3-conversation .conversation-reply-wait{font-size:14px;line-height:1.7;color:var(--px-muted)}
+.f3-conversation .conversation-reply-wait>p{margin:4px 0}
+.f3-conversation .conversation-reply-wait>details{font-size:12px;margin:4px 0}
+.f3-conversation .conversation-reply-wait summary{cursor:pointer}
+
+/* Goal navigation belongs to the fixed view controls, independent of business progress. */
+.private-heading .conversation-goal-navigation{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}
+.conversation-goal-navigation label{display:inline-flex;align-items:center;gap:4px;min-width:0;font-size:12px}
+.conversation-goal-navigation select{min-width:0;max-width:180px;padding:4px 6px;font:inherit}
+@media(max-width:600px){.conversation-goal-navigation select{max-width:140px}.private-heading .conversation-goal-navigation{gap:4px}}

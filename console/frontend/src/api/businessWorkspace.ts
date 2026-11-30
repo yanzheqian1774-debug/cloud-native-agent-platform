@@ -76,7 +76,7 @@ export function createBusinessProblem(csrfToken:string,input:{title:string;descr
 }
 
 export function beginDraftAssistance(csrfToken:string,input:{conversationProtocol?:"catalogue-dialogue.v1"|"catalogue-multisource.v1";idempotencyKey:string;content:string;conversationId?:string;conversationMessageId?:string;conversationRouting?:boolean;failedRetryOf?:string;parentContextId?:string;parentTurnId?:string;expectedParentVersion?:number;predecessorInvocationId?:string},headers:Record<string,string>={},progress?:(p:ModelProgress)=>void){
-  if(progress)return fetch(`${PREFIX}/draft-assistance/invocations`,{method:"POST",credentials:"same-origin",headers:{Accept:"text/event-stream","Content-Type":"application/json","X-CSRF-Token":csrfToken,...headers},body:JSON.stringify(input)}).then(r=>modelResult<DraftAssistanceResult>(r,progress));
+  if(progress)return fetch(`${PREFIX}/draft-assistance/invocations`,{method:"POST",credentials:"same-origin",headers:{Accept:"text/event-stream","Content-Type":"application/json","X-CSRF-Token":csrfToken,...headers},body:JSON.stringify(input)}).then(r=>modelResult<DraftAssistanceResult>(r,progress,(status,reason)=>new WorkbenchRequestError(reason??'WORKBENCH_UNAVAILABLE',status)));
   return write<DraftAssistanceResult>("/draft-assistance/invocations",csrfToken,input,headers);
 }
 

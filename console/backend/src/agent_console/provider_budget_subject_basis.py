@@ -113,7 +113,12 @@ def configured_policy(owner, command):
         and command.activationDigest == policy.activationDigest
         and command.originalAuthorizationEvidence
         == policy.originalAuthorizationEvidence
-        and command.authorizationDigest == selected.sha256
+        and command.authorizationDigest
+        == (
+            lease_digest(command)
+            if isinstance(command, AutomaticLease)
+            else selected.sha256
+        )
         and command.expiresAt <= policy.expiresAt
         and _digest(command.newConfiguration.model_dump()) == policy.configurationDigest
         and command.newConfiguration.profile_revision_id == policy.profileRevision
@@ -390,8 +395,7 @@ def stored_issuance(c, owner, command):
     require(
         row is not None
         and row["digest"] == _digest(row["record"])
-        and row["record"].get("schemaVersion")
-        == (AUTO_SCHEMA if isinstance(command, AutomaticBasis) else SCHEMA)
+        and row["record"].get("schemaVersion") == subject_record_schema(command)
         and row["record"]["command"] == command.model_dump(mode="json"),
         "SUBJECT_ISSUANCE_REQUIRED",
     )
@@ -484,11 +488,19 @@ def require_context_binding(row, command):
     policy = parse_subject_policy(command.subjectPolicy.read())
     require(
         record.get("authorization_digest") == policy.rootAuthorizationDigest
-        and record.get("subject_basis_schema")
-        == (AUTO_SCHEMA if isinstance(command, AutomaticBasis) else SCHEMA)
+        and record.get("subject_basis_schema") == subject_record_schema(command)
         and row.get("account_id") == ACCOUNTS[command.subjectId]
         and row.get("account_revision") == command.accountRevision
-        and record.get("subject_authorization_digest") == command.authorizationDigest
+        and record.get("subject_authorization_digest")
+        == (
+            command.subjectPolicy.sha256
+            if isinstance(command, AutomaticLease)
+            else command.authorizationDigest
+        )
+        and (
+            not isinstance(command, AutomaticLease)
+            or record.get("subject_lease_digest") == command.authorizationDigest
+        )
         and record.get("subject_basis_command_id") == command.commandId,
         "SUBJECT_CONTEXT_CHANGED",
     )
@@ -543,14 +555,18 @@ class SubjectContextFields:
     subject_authorization_digest: str
     subject_basis_command_id: str
     basis_schema: str = SCHEMA
+    lease_digest: str | None = None
 
     def record_fields(self):
-        return {
+        result = {
             "subject_basis_schema": self.basis_schema,
             "authorization_digest": self.root_authorization_digest,
             "subject_authorization_digest": self.subject_authorization_digest,
             "subject_basis_command_id": self.subject_basis_command_id,
         }
+        if self.lease_digest is not None:
+            result["subject_lease_digest"] = self.lease_digest
+        return result
 
 
 def context_fields(c, owner, context, configuration):
@@ -583,29 +599,16 @@ def context_fields(c, owner, context, configuration):
     require(selected is not None, "SUBJECT_POLICY_NOT_CONFIGURED")
     policy_pin = PinnedFile.model_validate(selected)
     policy = parse_subject_policy(policy_pin.read())
-    row = c.execute(
-        "SELECT record,digest,prepared_at,expires_at FROM "
-        "draft_provider_budget.extension_context_adoptions WHERE namespace=%s "
-        "AND security_domain=%s AND ledger_id=%s AND subject_id=%s "
-        "AND authorization_digest=%s AND configuration_digest=%s FOR SHARE",
-        (
-            *scope(owner),
-            context.principal_id,
-            policy_pin.sha256,
-            _digest(configuration),
-        ),
-    ).fetchone()
+    row = latest_automatic_basis(
+        c, owner, context.principal_id, policy_pin.sha256, _digest(configuration)
+    )
     require(
         row is not None
         and row["digest"] == _digest(row["record"])
-        and row["record"].get("schemaVersion") in {SCHEMA, AUTO_SCHEMA},
+        and row["record"].get("schemaVersion") in {SCHEMA, AUTO_SCHEMA, LEASE_SCHEMA},
         "SUBJECT_CONTEXT_BASIS_REQUIRED",
     )
-    command = (
-        AutomaticBasis
-        if row["record"]["schemaVersion"] == AUTO_SCHEMA
-        else SubjectBasis
-    ).model_validate(row["record"]["command"])
+    command = parse_subject_command(row["record"]["command"])
     require(
         row["prepared_at"] == datetime.fromisoformat(row["record"]["preparedAt"])
         and row["prepared_at"] <= now < row["expires_at"] == command.expiresAt
@@ -622,7 +625,8 @@ def context_fields(c, owner, context, configuration):
         policy.rootAuthorizationDigest,
         policy_pin.sha256,
         command.commandId,
-        AUTO_SCHEMA if isinstance(command, AutomaticBasis) else SCHEMA,
+        subject_record_schema(command),
+        command.authorizationDigest if isinstance(command, AutomaticLease) else None,
     )
 
 
@@ -765,7 +769,7 @@ def auto_key(policy_pin, subject, revision):
 
 
 def auto_decision_payload(command, generation, epoch):
-    return {
+    result = {
         "owner": AUTO_OWNER,
         "policy": command.subjectPolicy.sha256,
         "subject": command.subjectId,
@@ -777,6 +781,12 @@ def auto_decision_payload(command, generation, epoch):
         "generation": generation,
         "recoveryEpoch": epoch,
     }
+    if isinstance(command, AutomaticLease):
+        result.update(
+            lease=command.renewal.model_dump(mode="json"),
+            leaseDigest=command.authorizationDigest,
+        )
+    return result
 
 
 def auto_meta(command, generation, epoch):
@@ -828,7 +838,11 @@ def automatic_issuer_proof(c, owner, command, policy, row, generation, issuance)
         and len(members) == 2,
         "SUBJECT_AUTO_OWNER_PROOF_REQUIRED",
     )
-    key = auto_key(command.subjectPolicy, command.subjectId, command.accountRevision)
+    key = (
+        lease_key(command)
+        if isinstance(command, AutomaticLease)
+        else auto_key(command.subjectPolicy, command.subjectId, command.accountRevision)
+    )
     claim = c.execute(
         (
             "SELECT payload_digest,result_kind,result_id,result_record FROM a"
@@ -1021,6 +1035,8 @@ def root_runtime_evidence(c, owner, command, policy, value, activation):
 
 def validate_automatic(c, owner, command, value, activation, *, issuer_current=False):
     policy = configured_policy(owner, command)
+    if isinstance(command, AutomaticLease):
+        validate_lease_predecessor(c, owner, command, policy)
     require(
         isinstance(policy, AutomaticSubjectPolicy) and command.source == policy.source,
         "AUTO_POLICY_SOURCE_CHANGED",
@@ -1183,28 +1199,27 @@ def issue_subject_basis_grants(c, owner, context):
     value = extension(c, owner, lock=True)
     require(value is not None, "NOT_ACTIVE")
     activation = activation_row(c, owner)
-    existing = c.execute(
-        (
-            "SELECT record FROM draft_provider_budget.extension_context_adopt"
-            "ions WHERE namespace=%s AND security_domain=%s AND ledger_id=%s "
-            "AND subject_id=%s AND authorization_digest=%s AND configuration_"
-            "digest=%s FOR SHARE"
-        ),
-        (
-            *scope(owner),
-            context.principal_id,
-            policy_pin.sha256,
-            policy.configurationDigest,
-        ),
-    ).fetchone()
+    existing = latest_automatic_basis(
+        c, owner, context.principal_id, policy_pin.sha256, policy.configurationDigest
+    )
+    renewal = None
     if existing is not None:
-        # Includes current dynamic revocation and account/session checks. No new key.
-        return context_fields(c, owner, context, owner.delegation_configuration)
+        if now < existing["expires_at"]:
+            return context_fields(c, owner, context, owner.delegation_configuration)
+        renewal = expired_predecessor(
+            c, owner, existing, policy, context.principal_id, account["revision"], now
+        )
     require(
         policy.notBefore <= now < policy.expiresAt <= value.expiresAt,
         "SUBJECT_POLICY_EXPIRED",
     )
-    key = auto_key(policy_pin, context.principal_id, account["revision"])
+    key = (
+        auto_key(policy_pin, context.principal_id, account["revision"])
+        if renewal is None
+        else renewal_key(
+            policy_pin.sha256, context.principal_id, account["revision"], renewal
+        )
+    )
     bound = bind_service(grant_service, c)
     # Existing target/registry checks are performed by the normal owner.
     request = bound.submit_request(
@@ -1231,6 +1246,8 @@ def issue_subject_basis_grants(c, owner, context):
             expires,
             activation,
         )
+        if renewal is not None:
+            command = lease_command(command, renewal, key)
         configured_policy(owner, command)
         # Prove root/model/config before any decision; a later failure rolls back UoW.
         if isinstance(policy.source, RootExtensionSource):
@@ -1299,6 +1316,8 @@ def issue_subject_basis_grants(c, owner, context):
             decision.expires_at,
             activation,
         )
+        if renewal is not None:
+            command = lease_command(command, renewal, key)
     else:
         require(False, "AUTO_DECIDED_REQUEST_NOT_RENEWED")
     prepare(owner, command.model_dump(mode="json"), connection=c)
@@ -1527,4 +1546,207 @@ def native_subject_binding(c, owner, invocation, quote=None):
         subjectId=proof.subject,
         configurationDigest=policy.configurationDigest,
         **fields.record_fields(),
+    )
+
+
+LEASE_COMMAND = "provider-budget-context-adoption-command.v5"
+LEASE_SCHEMA = "provider-budget-context-adoption.v5"
+
+
+class LeasePredecessor(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    commandId: str = Field(min_length=1, max_length=200)
+    recordDigest: str = Field(pattern="^[a-f0-9]{64}$")
+    ordinal: int = Field(ge=1)
+
+
+class AutomaticLease(AutomaticBasis):
+    schemaVersion: Literal["provider-budget-context-adoption-command.v5"]
+    renewal: LeasePredecessor
+
+    @model_validator(mode="after")
+    def lease_identity(self):
+        require(self.authorizationDigest == lease_digest(self), "LEASE_DIGEST_CHANGED")
+        require(
+            self.commandId == "subject-basis-lease:" + lease_key(self),
+            "LEASE_COMMAND_CHANGED",
+        )
+        return self
+
+
+def renewal_key(policy_digest, subject, revision, previous):
+    return _digest(
+        [
+            "subject-basis-lease.v1",
+            policy_digest,
+            subject,
+            revision,
+            previous.model_dump(mode="json"),
+        ]
+    )
+
+
+def lease_key(command):
+    return renewal_key(
+        command.subjectPolicy.sha256,
+        command.subjectId,
+        command.accountRevision,
+        command.renewal,
+    )
+
+
+def lease_digest(command):
+    return lease_key(command)
+
+
+def lease_command(command, previous, key):
+    document = command.model_dump(mode="json")
+    document.update(
+        schemaVersion=LEASE_COMMAND,
+        renewal=previous.model_dump(mode="json"),
+        authorizationDigest=key,
+        commandId="subject-basis-lease:" + key,
+    )
+    return AutomaticLease.model_validate(document)
+
+
+def parse_subject_command(document):
+    if isinstance(document, dict) and document.get("schemaVersion") == LEASE_COMMAND:
+        return AutomaticLease.model_validate(document)
+    if isinstance(document, dict) and document.get("schemaVersion") == AUTO_COMMAND:
+        return AutomaticBasis.model_validate(document)
+    return SubjectBasis.model_validate(document)
+
+
+def subject_record_schema(command):
+    return (
+        LEASE_SCHEMA
+        if isinstance(command, AutomaticLease)
+        else AUTO_SCHEMA
+        if isinstance(command, AutomaticBasis)
+        else SCHEMA
+    )
+
+
+def latest_automatic_basis(c, owner, subject, policy_digest, configuration_digest):
+    return c.execute(
+        "SELECT record,digest,prepared_at,expires_at FROM "
+        "draft_provider_budget.extension_context_adoptions "
+        "WHERE namespace=%s AND security_domain=%s AND ledger_id=%s AND "
+        "subject_id=%s AND configuration_digest=%s "
+        "AND (authorization_digest=%s OR (record->>'schemaVersion'=%s AND "
+        "record->'command'->'subjectPolicy'->>'sha256'=%s)) "
+        "ORDER BY prepared_at DESC,command_id DESC LIMIT 1 FOR SHARE",
+        (
+            *scope(owner),
+            subject,
+            configuration_digest,
+            policy_digest,
+            LEASE_SCHEMA,
+            policy_digest,
+        ),
+    ).fetchone()
+
+
+def validate_lease_predecessor(c, owner, command, policy):
+    previous = c.execute(
+        "SELECT record,digest,prepared_at,expires_at FROM "
+        "draft_provider_budget.extension_context_adoptions WHERE "
+        "namespace=%s AND security_domain=%s AND ledger_id=%s AND "
+        "command_id=%s FOR SHARE",
+        (*scope(owner), command.renewal.commandId),
+    ).fetchone()
+    now = c.execute("SELECT clock_timestamp() now").fetchone()["now"]
+    expected = expired_predecessor(
+        c, owner, previous, policy, command.subjectId, command.accountRevision, now
+    )
+    require(expected == command.renewal, "LEASE_PREDECESSOR_CHANGED")
+    from datetime import timedelta
+
+    require(
+        previous["expires_at"]
+        < command.expiresAt
+        <= min(policy.expiresAt, now + timedelta(seconds=policy.grantTTLSeconds)),
+        "LEASE_EXPIRY_CHANGED",
+    )
+
+
+def expired_predecessor(c, owner, row, policy, subject, revision, now):
+    from datetime import timedelta
+
+    require(
+        row is not None
+        and row["digest"] == _digest(row["record"])
+        and row["record"].get("schemaVersion") in {AUTO_SCHEMA, LEASE_SCHEMA},
+        "LEASE_PREDECESSOR_INVALID",
+    )
+    old = parse_subject_command(row["record"]["command"])
+    require(
+        subject_record_schema(old) == row["record"]["schemaVersion"]
+        and old.subjectId == subject
+        and old.accountRevision == revision
+        and old.subjectPolicy == PinnedFile.model_validate(owner.subject_basis_policy)
+        and old.newConfiguration.model_dump() == owner.delegation_configuration
+        and row["prepared_at"] == datetime.fromisoformat(row["record"]["preparedAt"])
+        and row["prepared_at"] < row["expires_at"] == old.expiresAt <= now,
+        "LEASE_NOT_PURE_EXPIRY",
+    )
+    configured_policy(owner, old)
+    issuance = stored_issuance(c, owner, old)
+    generation = c.execute(
+        "SELECT generation,generation_digest,recovery_epoch FROM "
+        "authorization_admin.active_generation WHERE singleton=true FOR "
+        "SHARE"
+    ).fetchone()
+    require(generation is not None, "SUBJECT_GENERATION_REQUIRED")
+    grants = expected_grants(policy)
+    denied = c.execute(
+        "SELECT 1 FROM authorization_admin.grant_requests r JOIN "
+        "authorization_admin.grant_decisions d USING(request_id) JOIN "
+        "authorization_admin.grant_request_members m USING(request_id) "
+        "WHERE r.subject_principal_id=%s AND r.tenant_id=%s AND "
+        "r.security_domain=%s AND r.purpose=%s AND d.approved=false AND"
+        " d.created_at>=%s AND (m.owner,m.action,m.exact_resource) IN "
+        "((%s,%s,%s),(%s,%s,%s)) LIMIT 1",
+        (
+            subject,
+            *SCOPE,
+            PURPOSE,
+            row["prepared_at"],
+            *(
+                part
+                for grant in grants
+                for part in (grant.owner, grant.action, grant.exact_resource)
+            ),
+        ),
+    ).fetchone()
+    require(denied is None, "LEASE_DENIED_NOT_RENEWED")
+    # Historical effective projection is inspected only to prove natural expiry;
+    # current revocation facts/delegation conditions and exact owner claim remain
+    # mandatory.
+    for grant in expected_grants(policy):
+        fact = effective_grant(
+            c,
+            subject,
+            ACCOUNTS[subject],
+            grant,
+            generation,
+            old.expiresAt - timedelta(microseconds=1),
+            old.grantRequestId,
+            old.grantDecisionId,
+        )
+        require(
+            fact["expires_at"] == old.expiresAt
+            and fact["issuer_principal_id"] == POLICY_ISSUER
+            and fact["basis_reference_digest"]
+            == canonical_digest(
+                {"type": "POLICY", "reference": old.subjectPolicy.sha256}
+            ),
+            "LEASE_ISSUER_CHANGED",
+        )
+        automatic_issuer_proof(c, owner, old, policy, fact, generation, issuance)
+    return LeasePredecessor(
+        commandId=old.commandId,
+        recordDigest=row["digest"],
+        ordinal=old.renewal.ordinal + 1 if isinstance(old, AutomaticLease) else 1,
     )

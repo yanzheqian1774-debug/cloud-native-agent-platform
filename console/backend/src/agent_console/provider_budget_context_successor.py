@@ -49,6 +49,10 @@ class BoundedAdoptionV2(AdoptionV2):
 
 def parse_v2(document):
     # No added default field in legacy models/records or historical digests.
+    if "timeoutTransition" in document:
+        from .provider_budget_timeout_successor import TimeoutAdoptionV2
+
+        return TimeoutAdoptionV2.model_validate(document)
     cls = BoundedAdoptionV2 if "byteCapTransition" in document else AdoptionV2
     return cls.model_validate(document)
 
@@ -57,7 +61,10 @@ def bounded_profile_perimeter(command, old, new, old_doc, new_doc):
     """Normalize exactly one declared byte field, then call the original guard."""
     from .catalogue_multisource_composition import policy_digest
     from .provider_budget_context_adoption import profile_perimeter
+    from .provider_budget_timeout_successor import TimeoutAdoptionV2, validate_profiles
 
+    if isinstance(command, TimeoutAdoptionV2):
+        return validate_profiles(command, old, new, old_doc, new_doc)
     if not isinstance(command, BoundedAdoptionV2):
         return profile_perimeter(old, new, old_doc, new_doc)
     transition = command.byteCapTransition
@@ -132,11 +139,22 @@ def validate_predecessor(c, owner, command, value, activation):
     require(
         found["digest"] == command.predecessor.recordDigest == _digest(found["record"])
         and receipt == found["record"]
-        and receipt.get("schemaVersion") == SCHEMA,
+        and receipt.get("schemaVersion")
+        == ("provider-budget-context-adoption.v2" if is_timeout(command) else SCHEMA),
         "PREDECESSOR_RECORD_CHANGED",
     )
-    prior = Adoption.model_validate(receipt["command"])
-    validate_root(prior, value, activation)
+    if is_timeout(command):
+        from .provider_budget_context_adoption import parse_command, validate_command
+
+        prior = parse_command(receipt["command"])
+        require(
+            isinstance(prior, BoundedAdoptionV2),
+            "TIMEOUT_PREDECESSOR_NOT_BOUNDED_V6",
+        )
+        validate_command(c, owner, prior, value, activation)
+    else:
+        prior = Adoption.model_validate(receipt["command"])
+        validate_root(prior, value, activation)
     prepared = datetime.fromisoformat(receipt["preparedAt"])
     now = c.execute("SELECT clock_timestamp() now").fetchone()["now"]
     require(
@@ -173,7 +191,20 @@ def validate_predecessor(c, owner, command, value, activation):
     return prior
 
 
+def is_timeout(command):
+    from .provider_budget_timeout_successor import TimeoutAdoptionV2
+
+    return isinstance(command, TimeoutAdoptionV2)
+
+
 def parse_runtimes(command, old_doc, new_doc):
+    if is_timeout(command):
+        from .provider_budget_timeout_successor import (
+            parse_runtimes as timeout_runtimes,
+        )
+
+        return timeout_runtimes(command, old_doc, new_doc)
+
     from .catalogue_dialogue_composition import parse_registered_profile as v5
     from .catalogue_multisource_composition import parse_registered_profile as v6
 
