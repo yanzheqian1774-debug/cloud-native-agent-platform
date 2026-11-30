@@ -6,7 +6,7 @@ from dataclasses import replace
 from pydantic import Field
 
 from . import fixed_work_sources_postgres as store
-from .authority_contracts import AuthenticationSource
+from .authority_contracts import AuthenticationSource, ExactGrant
 from .business_problem_domain import canonical_bytes, canonical_digest
 from .context_call_admission import request_row
 from .digital_employee_definition import digest
@@ -17,6 +17,7 @@ from .workbench_bff import PREFIX, WorkbenchOperation
 from .workbench_bff_schemas import StrictWorkbenchModel
 from .workbench_business_problem import OwnerPrincipal
 from .workbench_fixed_work import grants
+from .workbench_prepared_resources import reference
 
 
 class SourceCommand(StrictWorkbenchModel):
@@ -255,7 +256,7 @@ class FixedWorkSourceOwner:
             digest=problem["digest"],
         )
         # Existing adopted source only; the journal is not approval.
-        binding = self.owned.work(c, ctx, ref)
+        binding = self.owned.work(c, ctx, ref, history=True)
         rows = c.execute(
             "SELECT context_id,invocation_id FROM "
             "authorization_admin.context_call_objects WHERE tenant_id=%s AND "
@@ -264,8 +265,32 @@ class FixedWorkSourceOwner:
             (*scope, ref.resource_id),
         ).fetchall()
         store.require(len(rows) == 1, "UNDERSTANDING_AMBIGUOUS")
-        source, _, _, _, value, ancestry = self.owned._source_evidence(
+        source, _, now, _, value, selected, ancestry = self.owned._source(
             c, ctx, rows[0]["invocation_id"]
+        )
+        # History proves the saved admission, not permission to freeze a new
+        # schedule source. Preserve the original current scope, expiry and READ.
+        store.require(
+            selected.model_dump(mode="json") == binding.scope.model_dump(mode="json")
+            and now < binding.expires_at,
+            "CURRENT_SOURCE_SCOPE_OR_EXPIRY_CHANGED",
+        )
+        self.owned.work_reader._reads(
+            c,
+            ctx,
+            (
+                ExactGrant(
+                    "KNOWLEDGE",
+                    "READ_RESOURCE",
+                    reference(
+                        "knowledge",
+                        selected.source.resource_id,
+                        selected.source.revision_id,
+                    ),
+                ),
+            ),
+            now,
+            history=False,
         )
         store.require(
             source["record"].get("conversation_id") == conversation
