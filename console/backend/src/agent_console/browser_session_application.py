@@ -184,15 +184,20 @@ class BrowserSessionService:
             raise AuthorityError("AUTHORITY_STORAGE_UNAVAILABLE") from exc
 
     def authenticate_session(
-        self, value: str
+        self, value: str, *, touch: bool = True
     ) -> tuple[BrowserSession, TrustedRequestContext]:
         now = self.clock()
-        session = self.repository.touch_current_session(
-            self._digest(value),
-            now=now,
-            idle_expires_at=now + self.policy.idle_lifetime,
-            recovery_epoch=self.recovery_epoch,
-        )
+        if touch:
+            session = self.repository.touch_current_session(
+                self._digest(value),
+                now=now,
+                idle_expires_at=now + self.policy.idle_lifetime,
+                recovery_epoch=self.recovery_epoch,
+            )
+        else:
+            session = self.repository.read_current_session(
+                self._digest(value), now=now, recovery_epoch=self.recovery_epoch
+            )
         if session is None or not self._credential_is_current(session, now=now):
             raise AuthorityError("AUTHENTICATION_REQUIRED")
         return session, TrustedRequestContext(

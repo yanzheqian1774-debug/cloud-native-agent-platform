@@ -225,6 +225,10 @@ class BrowserSessionRepository(Protocol):
 
     def create_session(self, session: BrowserSession, secret_digest: str) -> None: ...
 
+    def read_current_session(
+        self, secret_digest: str, *, now: datetime, recovery_epoch: int
+    ) -> BrowserSession | None: ...
+
     def touch_current_session(
         self,
         secret_digest: str,

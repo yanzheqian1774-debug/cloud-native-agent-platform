@@ -1,4 +1,14 @@
-export type ModelProgress={kind:string;stage?:string;preview?:string;characters?:number;eventCount?:number;completed?:boolean};
+export type BusinessPreview={protocol:'catalogue-multisource.v1';state:'CLEARED';provisional:true}|{protocol:'catalogue-multisource.v1';state:'DRAFT';field:'answer'|'clarificationQuestion';text:string;provisional:true};
+/** Transport hint only; never a saved answer, route or execution permission. */
+export function readBusinessPreview(value:unknown,protocol:unknown):BusinessPreview|null{
+ if(protocol!=='catalogue-multisource.v1'||!value||typeof value!=='object'||Array.isArray(value))return null;
+ const v=value as Record<string,unknown>,keys=Object.keys(v).sort().join(',');
+ if(v.protocol!==protocol||v.provisional!==true)return null;
+ if(v.state==='CLEARED'&&keys==='protocol,provisional,state')return {protocol,state:'CLEARED',provisional:true};
+ if(v.state==='DRAFT'&&keys==='field,protocol,provisional,state,text'&&(v.field==='answer'||v.field==='clarificationQuestion')&&typeof v.text==='string'&&v.text.length>0&&v.text.length<=12000)return {protocol,state:'DRAFT',field:v.field,text:v.text,provisional:true};
+ return null;
+}
+export type ModelProgress={kind:string;invocationId?:string;businessPreview?:BusinessPreview|null;businessPreviewScope?:string;stage?:string;preview?:string;characters?:number;eventCount?:number;completed?:boolean};
 export async function readEvents(response:Response,onEvent:(event:string,value:unknown)=>void){
  const reader=response.body?.getReader();if(!reader)throw Error('连接未提供流式内容，原请求不会自动重发。');
  const decoder=new TextDecoder();let buffer='';

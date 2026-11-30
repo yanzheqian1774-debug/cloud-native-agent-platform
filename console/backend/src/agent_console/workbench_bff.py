@@ -304,11 +304,13 @@ def create_workbench_bff(
         return _error("REQUEST_INVALID", exc.status_code)
 
     @measured("identity")
-    def authenticate(request: Request):
+    def authenticate(request: Request, *, touch_session: bool = True):
         value = request.cookies.get(SESSION_COOKIE)
         if not value:
             raise AuthorityError("AUTHENTICATION_REQUIRED")
-        return sessions.authenticate_session(value)
+        if touch_session:
+            return sessions.authenticate_session(value)
+        return sessions.authenticate_session(value, touch=False)
 
     def require_csrf(request: Request, session) -> None:
         token = request.headers.get("x-csrf-token", "")

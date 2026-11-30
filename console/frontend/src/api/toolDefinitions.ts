@@ -1,3 +1,4 @@
+import {resolveMaintenanceRead,type ResolvedMaintenanceRead,rememberMaintenanceReference,knownMaintenanceReference,withMaintenanceRead,withMaintenanceAction,MaintenanceAccessError,type MaintenanceSelection} from './capabilityToolMaintenanceAccess';
 import {getWorkbenchSession, workbenchPrincipalKey} from './digitalEmployees';
 
 export type ToolSource={kind:'API'|'PLUGIN'|'PLUGIN_ZIP';contentBase64:string};
@@ -13,6 +14,11 @@ export class ToolRequestError extends Error {
  readonly code:string;readonly status:number;readonly outcomeUnknown:boolean;
  constructor(code:string,status:number,outcomeUnknown=false){super(code);this.code=code;this.status=status;this.outcomeUnknown=outcomeUnknown}
 }
+async function access<T>(principal:string,selection:MaintenanceSelection|null,operation:()=>Promise<T>,signal:AbortSignal,write=false,resolve?:()=>Promise<ResolvedMaintenanceRead|null>):Promise<T>{try{return await (write?withMaintenanceAction(principal,selection,operation,signal):withMaintenanceRead(principal,selection,operation,signal,resolve))}catch(error){if(error instanceof MaintenanceAccessError)throw new ToolRequestError(error.code,error.status,false);throw error}}
+function rememberToolReferences(principal:string,value:unknown){
+ const items=(value as {items?:unknown})?.items,rows=[value,...(Array.isArray(items)?items:[])];
+ for(const row of rows){const r=row as Partial<ToolDraft>;if(r&&typeof r.toolId==='string'&&typeof r.revisionId==='string'&&typeof r.digest==='string'&&typeof r.aggregateVersion==='number')rememberMaintenanceReference(principal,{kind:'TOOL',identity:r.toolId,revision:r.revisionId,digest:r.digest,expectedVersion:r.aggregateVersion})}
+}
 const root='/api/workbench/v1/tool-definitions';
 async function request<T>(path:string,principal:string,signal:AbortSignal,payload?:unknown,mutation=false):Promise<T>{
  const bounded=AbortSignal.any([signal,AbortSignal.timeout(30_000)]);let sent=false;
@@ -27,19 +33,20 @@ async function request<T>(path:string,principal:string,signal:AbortSignal,payloa
   if(body?.schemaVersion!=='workbench-operation.v1'||body.result?.executionAuthorized!==false)throw new ToolRequestError('INVALID_RESPONSE',503,mutation);
   const after=await getWorkbenchSession(bounded);
   if(workbenchPrincipalKey(after)!==principal)throw new ToolRequestError('IDENTITY_CHANGED',409,mutation);
+  rememberToolReferences(principal,body.result);
   return body.result as T;
  }catch(error){
   if(error instanceof ToolRequestError)throw error;
   throw new ToolRequestError(bounded.aborted?'REQUEST_TIMEOUT':'NETWORK_UNAVAILABLE',503,mutation&&sent);
  }
 }
-export const checkToolImportAccess=(principal:string,signal:AbortSignal)=>request<{allowed:true;executionAuthorized:false}>('/import-access',principal,signal);
-export const previewToolImport=(source:ToolSource,principal:string,signal:AbortSignal)=>request<ToolPreview>('/import-preview',principal,signal,source);
-export const saveToolImport=(command:ToolSource&{selected:string[];commandId:string;expectedVersions:Record<string,number>;effects?:Record<string,ToolContent['sideEffect']>},principal:string,signal:AbortSignal)=>request<ToolReceipt>('/imports',principal,signal,command,true);
+export const checkToolImportAccess=(principal:string,signal:AbortSignal)=>access(principal,{kind:'TOOL',action:'IMPORT',identity:'tool:collection'},()=>request<{allowed:true;executionAuthorized:false}>('/import-access',principal,signal),signal,true);
+export const previewToolImport=(source:ToolSource,principal:string,signal:AbortSignal)=>{const submitted=structuredClone(source);return access(principal,{kind:'TOOL',action:'IMPORT',identity:'tool:collection'},()=>request<ToolPreview>('/import-preview',principal,signal,submitted),signal,true)};
+export const saveToolImport=(command:ToolSource&{selected:string[];commandId:string;expectedVersions:Record<string,number>;effects?:Record<string,ToolContent['sideEffect']>},principal:string,signal:AbortSignal)=>{const submitted=structuredClone(command);return access(principal,{kind:'TOOL',action:'IMPORT',identity:'tool:collection'},()=>request<ToolReceipt>('/imports',principal,signal,submitted,true),signal,true)};
 export const readToolReceipt=(commandId:string,principal:string,signal:AbortSignal)=>request<ToolReceipt>('/imports/'+encodeURIComponent(commandId),principal,signal);
-export const readToolDraft=(id:string,revision:string,principal:string,signal:AbortSignal)=>request<ToolDraft>('/'+encodeURIComponent(id)+'?'+new URLSearchParams({revision}),principal,signal);
-export const reviseToolDraft=(id:string,command:{content:ToolContent;expectedVersion:number;commandId:string},principal:string,signal:AbortSignal)=>request<ToolReceipt>('/'+encodeURIComponent(id)+'/draft',principal,signal,command,true);
-export const listToolDrafts=(cursor:string,principal:string,signal:AbortSignal)=>request<{items:{toolId:string;revisionId:string;name:string;purpose:string;sourceKind:string}[];nextCursor:string|null;executionAuthorized:false}>('?'+new URLSearchParams({cursor,pageSize:'25'}),principal,signal);
+export const readToolDraft=(id:string,revision:string,principal:string,signal:AbortSignal,expectedDigest?:string|null)=>{const ref=knownMaintenanceReference(principal,'TOOL',id,revision);return access(principal,ref&&(expectedDigest==null||ref.digest===expectedDigest)?{...ref,action:'READ'}:null,()=>request<ToolDraft>('/'+encodeURIComponent(id)+'?'+new URLSearchParams({revision}),principal,signal),signal,false,()=>resolveMaintenanceRead(principal,'TOOL',id,revision,expectedDigest,signal))};
+export const reviseToolDraft=(id:string,command:{content:ToolContent;expectedVersion:number;commandId:string},principal:string,signal:AbortSignal,reference?:{revisionId:string;digest:string})=>{const submitted=structuredClone(command);return access(principal,reference?{kind:'TOOL',action:'REVISE',identity:id,revision:reference.revisionId,digest:reference.digest,expectedVersion:submitted.expectedVersion}:null,()=>request<ToolReceipt>('/'+encodeURIComponent(id)+'/draft',principal,signal,submitted,true),signal,true)};
+export const listToolDrafts=(cursor:string,principal:string,signal:AbortSignal)=>access(principal,{kind:'TOOL',action:'LIST'},()=>request<{items:{toolId:string;revisionId:string;name:string;purpose:string;sourceKind:string}[];nextCursor:string|null;executionAuthorized:false}>('?'+new URLSearchParams({cursor,pageSize:'25'}),principal,signal),signal);
 
 export function encodeToolSource(bytes:Uint8Array):string{
  if(!bytes.length||bytes.length>100000)throw new ToolRequestError('IMPORT_SIZE_LIMIT',422);
@@ -50,6 +57,6 @@ export function encodeToolSource(bytes:Uint8Array):string{
 export type ToolLifecycleCommand={action:'validate'|'successor'|'test'|'publish';commandId:string;expectedVersion:number;revisionId:string;digest:string;testName?:string;input?:Record<string,unknown>;expectedOutput?:Record<string,unknown>;comparison?:'exact'|'subset'};
 export type ToolTestResult={status:string;actual:unknown;actualExecution:boolean;reasonCode:string;verificationLevel?:string;revisionId:string;revisionDigest:string;durationMs?:number};
 export type ToolLifecycleReceipt=ToolReceipt&{commandKind:string;testResult?:ToolTestResult;testCase?:{name:string;input:unknown;expected:unknown};validation?:{status:string;scope:string;executionVerified:false}};
-export const runToolCommand=(id:string,command:ToolLifecycleCommand,principal:string,signal:AbortSignal)=>request<ToolLifecycleReceipt>('/'+encodeURIComponent(id)+'/commands',principal,signal,command,true);
+export const runToolCommand=(id:string,command:ToolLifecycleCommand,principal:string,signal:AbortSignal)=>{const submitted=structuredClone(command),action=submitted.action==='successor'?'REVISE':submitted.action==='validate'?'VALIDATE':submitted.action==='test'?'TEST':'PUBLISH';return access(principal,{kind:'TOOL',action,identity:id,revision:submitted.revisionId,digest:submitted.digest,expectedVersion:submitted.expectedVersion},()=>request<ToolLifecycleReceipt>('/'+encodeURIComponent(id)+'/commands',principal,signal,submitted,true),signal,true)};
 export const readToolHistory=(id:string,principal:string,signal:AbortSignal)=>request<{revisions:ToolDraft[];commands:ToolLifecycleReceipt[];validations:{revisionId:string;digest:string}[];references:{kind:string;identity:string;revisionId:string;members:unknown[]}[];impactComplete:false;automaticMigration:false}>('/'+encodeURIComponent(id)+'/history',principal,signal);
-export const listToolCandidates=(principal:string,signal:AbortSignal)=>request<{items:ToolDraft[];complete:boolean}>('/candidates',principal,signal);
+export const listToolCandidates=(principal:string,signal:AbortSignal)=>access(principal,{kind:'TOOL',action:'LIST'},()=>request<{items:ToolDraft[];complete:boolean}>('/candidates',principal,signal),signal);

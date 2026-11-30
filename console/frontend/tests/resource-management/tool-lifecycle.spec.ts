@@ -5,6 +5,7 @@ async function setup(page:Page,mode:'normal'|'unknown'|'readback'='normal'){
  const tool=()=>({toolId:'tool:one',revisionId:'rev:1',digest:'a'.repeat(64),aggregateVersion:version,draftRevisionId:published?null:'rev:1',publishedRevisionId:published?'rev:1':null,record:{name:'合成工具',purpose:'只核契约，不请求外部服务',state:'DRAFT',validation:null,operation:{name:'inspect',description:'contract',inputSchema:{type:'object'},outputSchema:{type:'object'},sideEffect:'read-only',source:{kind:'PLUGIN'},blockingIssues:[]}},executionAuthorized:false});
  await page.route('**/api/workbench/v1/**',route=>{
   const req=route.request(),url=new URL(req.url()),path=decodeURIComponent(url.pathname),result=(body:unknown)=>route.fulfill({json:{schemaVersion:'workbench-operation.v1',result:body}});
+  if(path==='/api/workbench/v1/capability-tool-maintenance/capabilities')return route.fulfill({status:404,json:{reasonCode:'WORKBENCH_ROUTE_NOT_FOUND'}});
   if(path.endsWith('/session'))return route.fulfill({json:{schemaVersion:'workbench-session.v1',principal,session:{},csrfToken:'synthetic'}});
   if(path===root+'/candidates')return result({items:published?[tool()]:[],complete:true,executionAuthorized:false});
   if(path==='/api/workbench/v1/employees'&&req.method()==='POST'){employeeWrites.push(req.postDataJSON());return route.fulfill({status:500,json:{reasonCode:'UNEXPECTED_EMPLOYEE_WRITE'}})}

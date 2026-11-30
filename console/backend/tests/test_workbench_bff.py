@@ -88,7 +88,7 @@ class SessionStub:
         )
 
     def authenticate_session(
-        self, value: str
+        self, value: str, *, touch: bool = True
     ) -> tuple[BrowserSession, TrustedRequestContext]:
         if value != self.secret or self.logged_out:
             raise AuthorityError("AUTHENTICATION_REQUIRED")

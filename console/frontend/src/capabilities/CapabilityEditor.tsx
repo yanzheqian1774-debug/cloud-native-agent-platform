@@ -1,3 +1,4 @@
+import {maintenanceAccessMessage} from '../api/capabilityToolMaintenanceAccess';
 import {listToolCandidates} from '../api/toolDefinitions';
 import {useCallback,useEffect,useEffectEvent,useRef,useState,type FormEvent} from 'react';
 import {capabilitySession,listCapabilityOntologies,CapabilityRequestError,readCapability,saveCapability,type CapabilityBinding,type CapabilityDetail,type CapabilityReference,type CapabilityRevision} from '../api/businessCapabilities';
@@ -37,8 +38,8 @@ export function CapabilityEditor({base,principal,fromWorkflow=false,seed,initial
  const [importNotice,setImportNotice]=useState('');
  const captureDraft=useEffectEvent(()=>{onDraft?.({fields,domain,criteria,bindings,origin,purpose})});
  useEffect(()=>{if(!submitted&&!busy)captureDraft()},[fields,domain,criteria,bindings,origin,purpose,submitted,busy]);
- const pending=useRef(false),alive=useRef(true),pickerEpoch=useRef(0);
- useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
+ const pending=useRef(false),alive=useRef(true),pickerEpoch=useRef(0),commandAbort=useRef(new AbortController());
+ useEffect(()=>{alive.current=true;const controller=new AbortController();commandAbort.current=controller;return()=>{alive.current=false;controller.abort()}},[]);
  const readOptions=useCallback(async(type:PickKind,after:string|null,signal:AbortSignal)=>{
   const before=await capabilitySession(signal);
   if(workbenchPrincipalKey(before)!==principal)throw new Error('identity');
@@ -120,6 +121,7 @@ export function CapabilityEditor({base,principal,fromWorkflow=false,seed,initial
   finally{pending.current=false;if(alive.current)setBusy(false)}
  };
  const save=async(event:FormEvent)=>{
+  const signal=commandAbort.current.signal;
   event.preventDefault();if(pending.current)return;
   pending.current=true;setBusy(true);setError('');let accepted=false;
   try{
@@ -133,16 +135,16 @@ export function CapabilityEditor({base,principal,fromWorkflow=false,seed,initial
     if(!alive.current)return;onCommand?.(command);setSubmitted(command);
    }
    if(submitted){
-    try{const existing=await readCapability(command.revision.capability_id,command.revision.revision_id,principal);if(alive.current)onSaved(existing);return}
-    catch(cause){if(!(cause instanceof CapabilityRequestError)||cause.status!==404)throw cause}
+    try{const existing=await readCapability(command.revision.capability_id,command.revision.revision_id,principal,signal);if(alive.current)onSaved(existing);return}
+    catch(cause){if(!(cause instanceof CapabilityRequestError)||cause.status!==404||cause.code!=='CAPABILITY_NOT_FOUND')throw cause}
    }
-   await saveCapability(command.revision,command.expectedVersion,command.commandId,principal);
+   await saveCapability(command.revision,command.expectedVersion,command.commandId,principal,signal);
    accepted=true;
-   const result=await readCapability(command.revision.capability_id,command.revision.revision_id,principal);
+   const result=await readCapability(command.revision.capability_id,command.revision.revision_id,principal,signal);
    if(alive.current)onSaved(result);
   }catch(cause){if(alive.current){
-   if(accepted||(cause instanceof CapabilityRequestError&&cause.outcomeUnknown))setError('保存结果尚未核实。再次核实会沿用同一份内容和提交记录。');
-   else{if(!submitted)onCommand?.(null);setSubmitted(submitted);setError(cause instanceof CapabilityRequestError&&cause.status===409?'内容已经变化，请关闭编辑并重新读取当前草稿。':cause instanceof Error&&cause.message==='employee'?'请至少选择一位数字人并填写职责。':cause instanceof Error&&cause.message==='workflow'?'请选择真实的已发布来源执行方案。':'保存未完成，请检查内容、资源可读范围和当前账号后重试。')}
+   if(accepted||(cause instanceof CapabilityRequestError&&cause.outcomeUnknown))setError(maintenanceAccessMessage(cause)??'保存结果尚未核实。再次核实会沿用同一份内容和提交记录。');
+   else{if(!submitted)onCommand?.(null);setSubmitted(submitted);setError(maintenanceAccessMessage(cause)??(cause instanceof CapabilityRequestError&&cause.status===409?'内容已经变化，请关闭编辑并重新读取当前草稿。':cause instanceof Error&&cause.message==='employee'?'请至少选择一位数字人并填写职责。':cause instanceof Error&&cause.message==='workflow'?'请选择真实的已发布来源执行方案。':'保存未完成，请检查内容、资源可读范围和当前账号后重试。'))}
   }}finally{pending.current=false;if(alive.current)setBusy(false)}
  };
  return <form className="capability-panel capability-editor" onSubmit={save} aria-label="业务能力编辑">

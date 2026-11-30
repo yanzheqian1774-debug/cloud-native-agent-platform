@@ -1,3 +1,4 @@
+import {resolveMaintenanceRead,type ResolvedMaintenanceRead,rememberMaintenanceReference,knownMaintenanceReference,withMaintenanceRead,withMaintenanceAction,MaintenanceAccessError,type MaintenanceSelection} from './capabilityToolMaintenanceAccess';
 import {getWorkbenchSession, workbenchPrincipalKey, type WorkbenchSession} from './digitalEmployees';
 
 export type CapabilityReference = {resource_id:string; revision_id:string; digest:string};
@@ -25,6 +26,12 @@ export class CapabilityRequestError extends Error {
   readonly code:string;readonly status:number;readonly outcomeUnknown:boolean;
   constructor(code:string,status:number,outcomeUnknown=false){super(code);this.code=code;this.status=status;this.outcomeUnknown=outcomeUnknown}
 }
+async function access<T>(principal:string,selection:MaintenanceSelection|null,operation:()=>Promise<T>,signal?:AbortSignal,write=false,resolve?:()=>Promise<ResolvedMaintenanceRead|null>):Promise<T>{try{return await (write?withMaintenanceAction(principal,selection,operation,signal):withMaintenanceRead(principal,selection,operation,signal,resolve))}catch(error){if(error instanceof MaintenanceAccessError)throw new CapabilityRequestError(error.code,error.status,false);throw error}}
+function referenceSelection(principal:string,id:string,revision:string,action:'READ'|'REVISE',expectedVersion?:number):MaintenanceSelection|null{const ref=knownMaintenanceReference(principal,'CAPABILITY',id,revision);return ref?{...ref,action,...(expectedVersion!==undefined?{expectedVersion}:{})}:null}
+function rememberCapabilityReferences(principal:string,value:unknown){
+ const items=(value as {items?:unknown})?.items,rows=[value,...(Array.isArray(items)?items:[])];
+ for(const row of rows){const r=row as {revision?:CapabilityRevision;capabilityId?:string;revisionId?:string;digest?:string;aggregateVersion?:number};if(!r)continue;const id=r.revision?.capability_id??r.capabilityId,revision=r.revision?.revision_id??r.revisionId;if(id&&revision&&typeof r.digest==='string'&&typeof r.aggregateVersion==='number')rememberMaintenanceReference(principal,{kind:'CAPABILITY',identity:id,revision,digest:r.digest,expectedVersion:r.aggregateVersion})}
+}
 const root='/api/workbench/v1/business-capabilities';
 const revisionPath=(id:string,revision:string)=>`${root}/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revision)}`;
 
@@ -47,6 +54,7 @@ async function request<T>(path:string,principal:string,signal?:AbortSignal,paylo
     if(body?.schemaVersion!=='workbench-operation.v1'||!body.result)throw new CapabilityRequestError('CAPABILITY_RESPONSE_INVALID',503,sent);
     const after=await getWorkbenchSession(controller.signal);
     if(workbenchPrincipalKey(after)!==principal)throw new CapabilityRequestError('CAPABILITY_IDENTITY_CHANGED',409,sent);
+    rememberCapabilityReferences(principal,body.result);
     return body.result as T;
   }catch(error){
     if(error instanceof CapabilityRequestError)throw error;
@@ -57,19 +65,19 @@ export async function capabilitySession(signal?:AbortSignal):Promise<WorkbenchSe
   return getWorkbenchSession(AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(30_000)]));
 }
 export type CapabilityCatalogueFilters={query:string;domain:string;favoritesOnly:boolean};
-export const listCapabilities=(principal:string,cursor:string|null=null,signal?:AbortSignal,filters?:CapabilityCatalogueFilters)=>request<CapabilityList>(root+'?'+new URLSearchParams({pageSize:'50',...(cursor?{cursor}:{}),...(filters?{query:filters.query,domain:filters.domain,favoritesOnly:String(filters.favoritesOnly)}:{})}),principal,signal);
-export const listCapabilityDomains=(principal:string,signal?:AbortSignal)=>request<{domains:string[];hasUnassigned:boolean;readableFavoriteCount:number}>(root+'/domains',principal,signal);
-export const readCapability=(id:string,revision:string,principal:string,signal?:AbortSignal)=>request<CapabilityDetail>(revisionPath(id,revision),principal,signal);
-export const previewCapability=(id:string,revision:string,principal:string,signal?:AbortSignal)=>request<CapabilityPreview>(revisionPath(id,revision)+'/publication-preview',principal,signal);
-export const publishCapability=(id:string,revision:string,command:CapabilityPublishCommand,principal:string,signal?:AbortSignal)=>request<{state:'PUBLISHED';aggregateVersion:number}>(revisionPath(id,revision)+'/publication',principal,signal,command);
-export const saveCapability=(revision:CapabilityRevision,expectedVersion:number,commandId:string,principal:string,signal?:AbortSignal)=>request<unknown>(root,principal,signal,{revision,expectedVersion,commandId});
+export const listCapabilities=(principal:string,cursor:string|null=null,signal?:AbortSignal,filters?:CapabilityCatalogueFilters)=>access(principal,{kind:'CAPABILITY',action:'LIST'},()=>request<CapabilityList>(root+'?'+new URLSearchParams({pageSize:'50',...(cursor?{cursor}:{}),...(filters?{query:filters.query,domain:filters.domain,favoritesOnly:String(filters.favoritesOnly)}:{})}),principal,signal),signal);
+export const listCapabilityDomains=(principal:string,signal?:AbortSignal)=>access(principal,{kind:'CAPABILITY',action:'LIST'},()=>request<{domains:string[];hasUnassigned:boolean;readableFavoriteCount:number}>(root+'/domains',principal,signal),signal);
+export const readCapability=(id:string,revision:string,principal:string,signal?:AbortSignal,expectedDigest?:string|null)=>{const selected=referenceSelection(principal,id,revision,'READ');return access(principal,selected&&(expectedDigest==null||selected.digest===expectedDigest)?selected:null,()=>request<CapabilityDetail>(revisionPath(id,revision),principal,signal),signal,false,()=>resolveMaintenanceRead(principal,'CAPABILITY',id,revision,expectedDigest,signal))};
+export const previewCapability=(id:string,revision:string,principal:string,signal?:AbortSignal)=>access(principal,referenceSelection(principal,id,revision,'READ'),()=>request<CapabilityPreview>(revisionPath(id,revision)+'/publication-preview',principal,signal),signal);
+export const publishCapability=(id:string,revision:string,command:CapabilityPublishCommand,principal:string,signal?:AbortSignal)=>{const submitted=structuredClone(command);return access(principal,{kind:'CAPABILITY',action:'REVIEW_PUBLISH',identity:id,revision,digest:submitted.digest,expectedVersion:submitted.expectedVersion},()=>request<{state:'PUBLISHED';aggregateVersion:number}>(revisionPath(id,revision)+'/publication',principal,signal,submitted),signal,true)};
+export const saveCapability=(revision:CapabilityRevision,expectedVersion:number,commandId:string,principal:string,signal?:AbortSignal)=>{const submitted=structuredClone({revision,expectedVersion,commandId});const operation=()=>request<unknown>(root,principal,signal,submitted);if(expectedVersion===0)return access(principal,{kind:'CAPABILITY',action:'CREATE',identity:'business-capability:collection'},operation,signal,true);return access(principal,revision.predecessor_revision_id?referenceSelection(principal,revision.capability_id,revision.predecessor_revision_id,'REVISE',expectedVersion):null,operation,signal,true)};
 
 export type CapabilityWorkInput={problem:{title:string;description:string};criterion:{criterionType:'HUMAN_EVALUATED';measurement:{rubric:string};requiredEvidenceKinds:string[];evaluatorType:string;evaluatorVersion:string;applicability:{capabilityContractDigest:string;capabilityConstraints:CapabilityExecutionContract['contract']}}};
 export type CapabilityExecutionContract = {workInput?:CapabilityWorkInput;contractDigest:string;admissionState:'NOT_ADMITTED';executionAuthorized:false;executionStarted:false;contract:{schemaVersion:'capability-execution-constraints.v1';scope:{tenantId:string;securityDomain:string};conversationId:string;sourceMessageId:string;capability:CapabilityReference;objective:string;inputNotes:string;inputs:string;outputs:string;acceptanceCriteria:string[];businessScope:string;exclusions:string;manualInvolvement:string;knownLimitations:string;bindings:CapabilityBinding[]}};
 
 export type CapabilityCatalogueState={query:string;domain:string;layout:'cards'|'list';favoritesOnly:boolean;favorites:string[];scrollTop:number;loadedCount:number};
 export type CapabilityCataloguePreferences={version:number;state:CapabilityCatalogueState;commandId:string|null;replayed:boolean};
-export const readCapabilityPreferences=(principal:string,signal?:AbortSignal)=>request<CapabilityCataloguePreferences>(root+'/preferences',principal,signal);
+export const readCapabilityPreferences=(principal:string,signal?:AbortSignal)=>access(principal,{kind:'CAPABILITY',action:'LIST'},()=>request<CapabilityCataloguePreferences>(root+'/preferences',principal,signal),signal);
 export const saveCapabilityPreferences=(principal:string,expectedVersion:number,commandId:string,state:CapabilityCatalogueState,signal?:AbortSignal)=>request<CapabilityCataloguePreferences>(root+'/preferences',principal,signal,{expectedVersion,commandId,state});
 
 export type CapabilityWorkflowSourceDetail={definition:{workflowDefinitionId:string;name:string};revision:{revisionId:string;digest:string;state:string;content:Record<string,unknown>}};
@@ -79,6 +87,6 @@ export async function readCapabilityWorkflowSource(reference:CapabilityReference
  return value;
 }
 
-export const listWorkflowDerivedCapabilities=(reference:CapabilityReference,principal:string,cursor:string|null=null,signal?:AbortSignal)=>request<CapabilityList>(root+'?'+new URLSearchParams({pageSize:'20',workflowId:reference.resource_id,workflowRevision:reference.revision_id,workflowDigest:reference.digest,...(cursor?{cursor}:{})}),principal,signal);
+export const listWorkflowDerivedCapabilities=(reference:CapabilityReference,principal:string,cursor:string|null=null,signal?:AbortSignal)=>access(principal,{kind:'CAPABILITY',action:'LIST'},()=>request<CapabilityList>(root+'?'+new URLSearchParams({pageSize:'20',workflowId:reference.resource_id,workflowRevision:reference.revision_id,workflowDigest:reference.digest,...(cursor?{cursor}:{})}),principal,signal),signal);
 
 export const listCapabilityOntologies=(principal:string,signal?:AbortSignal)=>request<{items:{ontology_id:string;revision_id:string;digest:string;name:string;state:string}[];limitations?:string[]}>('/api/workbench/v1/business-ontologies',principal,signal);

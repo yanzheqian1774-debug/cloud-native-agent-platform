@@ -178,6 +178,71 @@ def _targets_for_state(service, records, c, context, conversation, state):
         # refuses revoked/denied rights. These targets do not issue first READs.
     execution = state.get("execution")
     if not execution:
+        if owned_binding is not None and state.get("criterion"):
+            from .business_problem_authorization import (
+                criteria_resource,
+                criterion_revision_resource,
+            )
+
+            # The already-proven owned Problem is current and source-bound.
+            # Read only its current set; a journal echo cannot select a version.
+            criteria = c.execute(
+                "SELECT set_revision_id,problem_revision_id,revision,digest,created_by "
+                "FROM business_problem_authority.criteria_sets WHERE namespace=%s "
+                "AND security_domain=%s AND business_problem_id=%s "
+                "ORDER BY revision DESC LIMIT 1 FOR SHARE",
+                (*scope, identity),
+            ).fetchone()
+            if not (
+                criteria
+                and criteria["problem_revision_id"] == revision
+                and criteria["created_by"] == context.principal_id
+                and type(criteria["revision"]) is int
+                and criteria["revision"] > 0
+                and isinstance(criteria["digest"], str)
+                and len(criteria["digest"]) == 64
+            ):
+                raise AuthorityError("CONVERSATION_HISTORY_WORK_SOURCE_MISMATCH")
+            members = c.execute(
+                "SELECT m.ordinal,m.criterion_revision_id,r.created_by,"
+                "r.success_criterion_id,o.context_id,o.invocation_id FROM "
+                "business_problem_authority.criteria_set_members m "
+                "LEFT JOIN business_problem_authority.criterion_revisions r "
+                "ON r.namespace=m.namespace AND r.security_domain=m.security_domain "
+                "AND r.revision_id=m.criterion_revision_id "
+                "LEFT JOIN authorization_admin.context_call_objects o "
+                "ON o.tenant_id=m.namespace AND o.security_domain=m.security_domain "
+                "AND o.owner='SUCCESS_CRITERION' "
+                "AND o.resource_id=m.criterion_revision_id "
+                "WHERE m.namespace=%s AND m.security_domain=%s "
+                "AND m.set_revision_id=%s "
+                "ORDER BY m.ordinal",
+                (*scope, criteria["set_revision_id"]),
+            ).fetchall()
+            if not (
+                members
+                and len({m["criterion_revision_id"] for m in members}) == len(members)
+                and [m["ordinal"] for m in members] == list(range(1, len(members) + 1))
+                and state["criterion"] in {m["criterion_revision_id"] for m in members}
+                and all(
+                    m["created_by"] == context.principal_id
+                    and m["context_id"] == binding["context_id"]
+                    and m["invocation_id"] == binding["invocation_id"]
+                    for m in members
+                )
+            ):
+                raise AuthorityError("CONVERSATION_HISTORY_WORK_SOURCE_MISMATCH")
+            grants.add(
+                ExactGrant("SUCCESS_CRITERIA_SET", "READ", criteria_resource(identity))
+            )
+            grants.update(
+                ExactGrant(
+                    "SUCCESS_CRITERION",
+                    "READ",
+                    criterion_revision_resource(m["criterion_revision_id"]),
+                )
+                for m in members
+            )
         return grants
     prepared = c.execute(
         "SELECT prepared_by FROM execution_authority.prepared_candidates "

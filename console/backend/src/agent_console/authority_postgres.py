@@ -359,6 +359,36 @@ class PostgresAuthorityRepository:
             generation=row["authority_generation"],
         )
 
+    @staticmethod
+    def _current_session_row(connection, secret_digest, now, recovery_epoch, *, lock):
+        return connection.execute(
+            "SELECT s.* FROM browser_identity.sessions s "
+            "LEFT JOIN browser_identity.session_revocation_facts r "
+            "ON r.session_id=s.session_id "
+            "WHERE s.secret_digest=%s AND r.session_id IS NULL "
+            "AND s.rotated_to_session_id IS NULL AND s.idle_expires_at>%s "
+            "AND s.absolute_expires_at>%s AND s.credential_expires_at>%s "
+            "AND s.recovery_epoch=%s" + (" FOR UPDATE OF s" if lock else ""),
+            (secret_digest, now, now, now, recovery_epoch),
+        ).fetchone()
+
+    def read_current_session(
+        self, secret_digest: str, *, now: datetime, recovery_epoch: int
+    ) -> BrowserSession | None:
+        """Fresh session/account validity without idle-time update or row lock."""
+        try:
+            with self.connection_scope() as connection:
+                from .local_accounts import current_session_account
+
+                if not current_session_account(connection, secret_digest=secret_digest):
+                    return None
+                row = self._current_session_row(
+                    connection, secret_digest, now, recovery_epoch, lock=False
+                )
+                return self._session(row) if row is not None else None
+        except PsycopgError as exc:
+            raise AuthorityError("AUTHORITY_STORAGE_UNAVAILABLE") from exc
+
     def touch_current_session(
         self,
         secret_digest: str,
@@ -373,16 +403,9 @@ class PostgresAuthorityRepository:
 
                 if not current_session_account(connection, secret_digest=secret_digest):
                     return None
-                row = connection.execute(
-                    "SELECT s.* FROM browser_identity.sessions s "
-                    "LEFT JOIN browser_identity.session_revocation_facts r "
-                    "ON r.session_id=s.session_id "
-                    "WHERE s.secret_digest=%s AND r.session_id IS NULL "
-                    "AND s.rotated_to_session_id IS NULL AND s.idle_expires_at>%s "
-                    "AND s.absolute_expires_at>%s AND s.credential_expires_at>%s "
-                    "AND s.recovery_epoch=%s FOR UPDATE OF s",
-                    (secret_digest, now, now, now, recovery_epoch),
-                ).fetchone()
+                row = self._current_session_row(
+                    connection, secret_digest, now, recovery_epoch, lock=True
+                )
                 if row is None:
                     return None
                 new_idle = min(idle_expires_at, row["absolute_expires_at"])

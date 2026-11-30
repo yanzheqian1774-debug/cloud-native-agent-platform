@@ -39,6 +39,11 @@ class DraftResponsesJob:
             "v5-catalogue-dialogue",
             "v6-catalogue-multisource",
         }:
+            from .response_stream import business_preview_contract
+
+            transport.business_preview_contract = business_preview_contract(
+                self.request, self.profile
+            )
             transport.progress = lambda value: progress(
                 {k: v for k, v in value.items() if k != "preview"}
                 if isinstance(value, dict)

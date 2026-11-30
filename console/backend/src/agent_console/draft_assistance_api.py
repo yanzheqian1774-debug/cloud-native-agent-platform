@@ -317,7 +317,7 @@ def install_draft_assistance_routes(
             from .draft_assistance import DraftScope
             from .private_conversation import ConversationError, digest
 
-            _, context = authenticate(request)
+            _, context = authenticate(request, touch_session=False)
             actions = getattr(request.app.state, "conversation_actions", None)
             if not actions or not 1 <= len(requestKey) <= 128:
                 return JSONResponse(

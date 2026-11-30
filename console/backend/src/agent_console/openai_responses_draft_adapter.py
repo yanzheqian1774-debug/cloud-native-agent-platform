@@ -539,7 +539,12 @@ class OpenAIResponsesDraftTransport:
             self.progress("READ_BODY")
             from .response_stream import read_response
 
-            body = read_response(response, self.configuration, self.progress)
+            body = read_response(
+                response,
+                self.configuration,
+                self.progress,
+                getattr(self, "business_preview_contract", None),
+            )
         except (OSError, TimeoutError, ValueError, http.client.HTTPException) as exc:
             raise DraftAssistanceError("TRANSPORT_AMBIGUOUS") from exc
         finally:

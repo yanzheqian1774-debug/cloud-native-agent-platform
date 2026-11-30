@@ -931,6 +931,50 @@ def build_workbench_composition(
                 install_definitions(definition_manager, authorizer),
             )
 
+        maintenance_access_path = os.environ.get("CAPABILITY_TOOL_MAINTENANCE_POLICY")
+        maintenance_access_pin = os.environ.get(
+            "CAPABILITY_TOOL_MAINTENANCE_POLICY_SHA256"
+        )
+        if bool(maintenance_access_path) != bool(maintenance_access_pin):
+            raise AuthorityError("MAINTENANCE_POLICY_PIN_REQUIRED")
+        if maintenance_access_path:
+            from hashlib import sha256
+
+            from .capability_tool_maintenance import MaintenanceAccess
+            from .capability_tool_maintenance_api import install_maintenance_access
+            from .capability_tool_maintenance_policy import (
+                MaintenancePolicy as AccessPolicy,
+            )
+            from .workbench_business_capability import CapabilityReferences
+
+            access_path = Path(maintenance_access_path)
+            if not access_path.is_absolute():
+                raise AuthorityError("MAINTENANCE_POLICY_PIN_INVALID")
+            access_bytes = access_path.read_bytes()
+            if sha256(access_bytes).hexdigest() != maintenance_access_pin:
+                raise AuthorityError("MAINTENANCE_POLICY_PIN_INVALID")
+            maintenance_access_policy = AccessPolicy.model_validate_json(access_bytes)
+            if maintenance_access_policy.enabled:
+                if capability_repository is None or tool_definition_repository is None:
+                    raise AuthorityError("MAINTENANCE_ADAPTER_DEPENDENCY_REQUIRED")
+                directory_installers += (
+                    install_maintenance_access(
+                        MaintenanceAccess(
+                            maintenance_access_policy,
+                            foundation.grants,
+                            tool_definition_repository,
+                            capability_repository,
+                            CapabilityReferences(
+                                employee_definitions,
+                                prepared_resource_services or {},
+                                workflows,
+                                tool_definition_repository,
+                            ),
+                        ),
+                        authorizer,
+                    ),
+                )
+
         ontology_management_path = os.environ.get("BUSINESS_ONTOLOGY_MANAGEMENT_POLICY")
         if ontology_management_path:
             if not ontology_enabled:

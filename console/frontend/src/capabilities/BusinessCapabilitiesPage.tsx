@@ -1,3 +1,4 @@
+import {maintenanceAccessMessage} from '../api/capabilityToolMaintenanceAccess';
 import {CapabilityAssemblySummary} from './CapabilityAssemblySummary';
 import {safeResourceReturn} from '../resources/resourceJourneyLinks';
 import {CapabilityEditorRecovery} from './CapabilityEditorRecovery';
@@ -20,6 +21,7 @@ const fieldNames:Record<string,string>={title:'名称',intent:'业务目标',inp
 const origins={INDEPENDENT:'直接创建定义',WORKFLOW_REVISION:'来源于执行方案',SAVED_PREPARATION:'来源于已保存的工作准备'};
 const kinds:Record<string,string>={EMPLOYEE:'数字人',SKILL:'技能',MCP:'MCP 服务',KNOWLEDGE:'知识',ONTOLOGY:'本体',TOOL:'工具',RUNTIME_PROFILE:'运行环境'};
 function failure(error:unknown){
+  const prepared=maintenanceAccessMessage(error);if(prepared)return prepared;
   if(error instanceof CapabilityRequestError){
     if(error.outcomeUnknown)return '提交结果尚未核实。请先读回当前记录；如需重试，将沿用本次提交，不会创建重复发布。';
     if(error.status===401)return '登录已失效，请重新登录后读取。';
@@ -63,18 +65,18 @@ export function BusinessCapabilitiesPage(){
   const favoriteButton=(identity:string,title:string)=><button className="capability-favorite" disabled={!preferences.ready||!!preferences.error} aria-pressed={favorites.includes(identity)} aria-label={(favorites.includes(identity)?'取消收藏':'收藏')+title} onClick={()=>favorite(identity)}>{favorites.includes(identity)?'★ 已收藏':'☆ 收藏'}</button>;
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
   const [command,setCommand]=useState<CapabilityPublishCommand|null>(null);
-  const pending=useRef(false),generation=useRef(0);
+  const pending=useRef(false),generation=useRef(0),commandAbort=useRef<AbortController|null>(null);
   useCapabilityCatalogueScroll(root,!id&&!editing&&!loading&&preferences.ready&&!preferences.error&&!error&&(!favoritesOnly||preferences.favoritesReady),JSON.stringify([principal,query,domain,layout,favoritesOnly]),preferences.state.scrollTop,value=>preferences.update({scrollTop:value}));
   useLayoutEffect(()=>{if(id){const node=root.current?.closest<HTMLElement>('.skill-frame-content');if(node)node.scrollTop=0}},[id]);
   useEffect(()=>{
-    let active=true;const controller=new AbortController();const epoch=++generation.current;
+    let active=true;const controller=new AbortController();commandAbort.current=controller;const epoch=++generation.current;
     pending.current=false;
     const load=async()=>{
       setUpgrading(false);setUsing(false);setUseDetail(null);setEditing(!id?createMode:editMode?'edit':null);setCommand(null);setLoading(true);setError('');setNotice('');setDetail(null);setPreview(null);setItems([]);setCursor(null);setBusy(false);setReason('');
       try{
         const session=await capabilitySession(controller.signal),key=workbenchPrincipalKey(session);
         if(!active)return;setPrincipal(key);
-        if(id&&revision){const value=await readCapability(id,revision,key,controller.signal);if(value.revision.capability_id!==id||value.revision.revision_id!==revision||(expectedDigest!==null&&value.digest!==expectedDigest))throw new CapabilityRequestError('CAPABILITY_REFERENCE_MISMATCH',409);if(active)setDetail(value)}
+        if(id&&revision){const value=await readCapability(id,revision,key,controller.signal,expectedDigest);if(value.revision.capability_id!==id||value.revision.revision_id!==revision||(expectedDigest!==null&&value.digest!==expectedDigest))throw new CapabilityRequestError('CAPABILITY_REFERENCE_MISMATCH',409);if(active)setDetail(value)}
 
       }catch(cause){if(active){setError(failure(cause));setLoading(false)}}finally{if(active&&id)setLoading(false)}
     };
@@ -108,13 +110,13 @@ export function BusinessCapabilitiesPage(){
     try{await action()}catch(cause){if(epoch===generation.current)setError(failure(cause))}finally{if(epoch===generation.current){pending.current=false;setBusy(false)}}
   };
   const loadMore=()=>{const epoch=listGeneration.current;void perform(async()=>{const value=await listCapabilities(principal,cursor,undefined,{query,domain,favoritesOnly});if(epoch!==listGeneration.current)return;setItems(old=>[...old,...value.items]);setCursor(value.nextCursor);preferences.update({loadedCount:Math.min(10_000,items.length+value.items.length)})})};
-  const review=()=>{const epoch=generation.current;void perform(async()=>{const value=await previewCapability(id,revision,principal);if(epoch!==generation.current)return;setPreview(value);setCommand(null);setNotice('')})};
-  const publish=()=>{const epoch=generation.current;void perform(async()=>{
+  const review=()=>{const epoch=generation.current,signal=commandAbort.current?.signal;void perform(async()=>{const value=await previewCapability(id,revision,principal,signal);if(epoch!==generation.current)return;setPreview(value);setCommand(null);setNotice('')})};
+  const publish=()=>{const epoch=generation.current,signal=commandAbort.current?.signal;void perform(async()=>{
     if(!preview)return;
     const submitted=command??{expectedVersion:preview.aggregateVersion,digest:preview.revisionDigest,impactDigest:preview.impactDigest,commandId:`capability-publish:${crypto.randomUUID()}`,reason:reason.trim()};
     setCommand(submitted);
-    await publishCapability(id,revision,submitted,principal);
-    const value=await readCapability(id,revision,principal);
+    await publishCapability(id,revision,submitted,principal,signal);
+    const value=await readCapability(id,revision,principal,signal);
     if(epoch!==generation.current)return;setDetail(value);setPreview(null);setCommand(null);setNotice('已发布。历史工作继续保留原有引用，新工作仍需核对执行条件。');
   })};
   const visibleItems=items.filter(item=>(!favoritesOnly||favorites.includes(item.capabilityId))&&(!domain||(item.businessDomain??'__UNASSIGNED__')===domain)&&`${item.title} ${item.intent} ${item.employeeResponsibilities?.join(' ')??''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));

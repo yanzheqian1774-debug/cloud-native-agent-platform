@@ -180,7 +180,9 @@ def supervise(job, configuration, *, cancel=None, worker=_worker):
 
                             value = message["stream"]
                             stream_metrics = {
-                                k: v for k, v in value.items() if k != "preview"
+                                k: v
+                                for k, v in value.items()
+                                if k not in {"preview", "businessPreview"}
                             }
                             emit({**value, "invocationId": identity})
                         elif set(message) == {"stage"} and message["stage"] in STAGES:
@@ -192,6 +194,7 @@ def supervise(job, configuration, *, cancel=None, worker=_worker):
                                     "kind": "stage",
                                     "stage": stage,
                                     "invocationId": identity,
+                                    "businessPreview": None,
                                 }
                             )
                             stages[stage] = now - started
