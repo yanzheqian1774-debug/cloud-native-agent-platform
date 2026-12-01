@@ -1067,7 +1067,12 @@ class DraftAssistanceService:
             self._replace(
                 invocation,
                 state=DraftInvocationState.FAILED_PRE_DISPATCH,
-                reason_code="PROVIDER_REQUEST_INVALID",
+                reason_code=(
+                    "PROVIDER_INPUT_BOUND_EXCEEDED"
+                    if isinstance(exc, DraftAssistanceError)
+                    and exc.reason_code == "PROVIDER_INPUT_BOUND_EXCEEDED"
+                    else "PROVIDER_REQUEST_INVALID"
+                ),
             )
             if isinstance(exc, DraftAssistanceError):
                 raise

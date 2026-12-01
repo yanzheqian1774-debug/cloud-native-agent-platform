@@ -17,7 +17,7 @@ type ExactRoute={relation:string;originalText:string;messageId:string;target:Rou
 function restored(key:string):Saved|null{try{const raw=sessionStorage.getItem(key);if(!raw||raw.length>64000)return null;const value=JSON.parse(raw);return typeof value?.key==='string'&&typeof value.messageKey==='string'&&typeof value.text==='string'&&Array.isArray(value.thread)&&['MESSAGE_PENDING','MODEL_PENDING','READY_TO_APPLY','APPLYING','DONE','REVIEW'].includes(value.phase)?value:null}catch{return null}}
 function notDispatched(error:unknown){return error instanceof WorkbenchRequestError&&error.status===404&&error.reasonCode==='CONVERSATION_REQUEST_NOT_DISPATCHED'}
 function failureNotice(error:unknown){if(notDispatched(error))return '问题已保存，但尚未开始处理。可在此继续处理这条问题，原任务不会重跑。';if(error instanceof WorkbenchRequestError&&error.reasonCode==='CONVERSATION_ROUTE_STALE')return '原工作已变化，这条回答未提交。请核对当前问题，输入已保留。';if(error instanceof WorkbenchRequestError&&error.reasonCode==='AUTHORIZATION_NOT_FOUND')return '暂时无法读取当前工作。问题和原任务均已保留，恢复读取后可在此继续。';return '暂未确认这条回复的处理结果。原问题已保留，请核查状态；不会自动重复提交。'}
-function terminalNotice(state:string,reason:string|null){return state==='FAILED'?(reason==='OUTPUT_SCHEMA_INVALID'?'本次补充的回复格式校验未通过，生成文字未被采纳。原问题、输入与原任务均保留，不会自动重试。':'本次补充处理失败，生成文字未被采纳。原问题、输入与原任务均保留，不会自动重试。'):state==='CANCELLED'?'本次补充处理已取消，生成文字未被采纳。原问题和输入保留。':'本次补充未被接受，原问题和输入保留。'}
+function terminalNotice(state:string,reason:string|null){return state==='FAILED_PRE_DISPATCH'?'这次未能开始处理，原问题和记录已保留。可以补充说明继续，不会重复发送此前消息。':state==='FAILED'?(reason==='OUTPUT_SCHEMA_INVALID'?'本次补充的回复格式校验未通过，生成文字未被采纳。原问题、输入与原任务均保留，不会自动重试。':'本次补充处理失败，生成文字未被采纳。原问题、输入与原任务均保留，不会自动重试。'):state==='CANCELLED'?'本次补充处理已取消，生成文字未被采纳。原问题和输入保留。':'本次补充未被接受，原问题和输入保留。'}
 function sameTarget(expected:RoutedOwnerTarget,actual:RoutedOwnerTarget){
  if(expected.kind!==actual.kind||expected.invocationId!==actual.invocationId)return false;
  const fields: (keyof RoutedOwnerTarget)[]=expected.kind==='NATIVE'?['executionDigest','questionKey','questionDigest']:expected.kind==='UNDERSTANDING'?['journalVersion','journeyKey','contextId','turnId','turnVersion','aggregateVersion']:['journalVersion','journeyKey'];
@@ -91,7 +91,7 @@ export function useConversationRouting({boundedHistory=false,enabled,conversatio
   if(!alive.current)return false;
   setModelState(result.state);
   if(result.state!=='SUCCEEDED'){
-   if(['FAILED','CANCELLED','REJECTED'].includes(result.state)){const lastResult={state:result.state,reasonCode:result.reasonCode??null};persist({...request,phase:'REVIEW',failureInvocationId:result.invocationId,lastResult,unacceptedPreview:previewRef.current});setNotice(terminalNotice(lastResult.state,lastResult.reasonCode));}
+   if(['FAILED','FAILED_PRE_DISPATCH','CANCELLED','REJECTED'].includes(result.state)){if(result.state==='FAILED_PRE_DISPATCH'){setCanResume(false);setPreview('');previewRef.current='';}const lastResult={state:result.state,reasonCode:result.reasonCode??null};persist({...request,phase:'REVIEW',failureInvocationId:result.invocationId,lastResult,unacceptedPreview:previewRef.current});setNotice(terminalNotice(lastResult.state,lastResult.reasonCode));}
    else {persist({...request,unacceptedPreview:previewRef.current});setNotice(['RUNNING','ACCEPTED','DISPATCHING','DISPATCH_PREPARED'].includes(result.state)?'这条补充仍在处理，正在保留原请求；不会重复提交。':'这条补充的处理结果尚未核实，生成文字未被采纳。原请求保留，不会自动重复提交。');}
    return false;
   }

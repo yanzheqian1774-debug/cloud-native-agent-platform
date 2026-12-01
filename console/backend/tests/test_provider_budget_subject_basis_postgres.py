@@ -2,10 +2,12 @@
 
 import copy
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace as NS
 from uuid import uuid4
 
@@ -61,6 +63,30 @@ from psycopg.types.json import Jsonb
 QUOTE = ProviderBudgetQuote(10, 8192, 8202)
 
 
+def _await_closed_backends(connection, database, *, timeout=5.0):
+    """Pool close finishes locally before TCP/server backend retirement.
+
+    Use the pool close contract's bounded timeout; never terminate a backend or
+    substitute elapsed time for the final zero-connection assertion.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        connection.execute("SELECT pg_stat_clear_snapshot()")
+        clients = connection.execute(
+            "SELECT pid,state,wait_event_type,wait_event FROM pg_stat_activity "
+            "WHERE datname=%s ORDER BY pid",
+            (database,),
+        ).fetchall()
+        if not clients:
+            return
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, (
+            "database backends did not retire after owner close",
+            clients,
+        )
+        Event().wait(min(0.005, remaining))
+
+
 @pytest.fixture
 def isolated_database():
     url = os.environ.get("BUDGET_CONTEXT_ADOPTION_TEST_DATABASE_URL") or os.environ.get(
@@ -77,6 +103,7 @@ def isolated_database():
         yield make_conninfo(url, dbname=name)
     finally:
         with psycopg.connect(url, autocommit=True) as c:
+            _await_closed_backends(c, name)
             assert (
                 c.execute(
                     "SELECT count(*) FROM pg_stat_activity WHERE datname=%s", (name,)

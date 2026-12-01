@@ -43,6 +43,7 @@ function OntologyPageContent() {
   const sequence = useRef(0);
   const [fileName, setFileName] = useState("");
   const [readUnknown,setReadUnknown]=useState(false);
+  const [directoryNotice,setDirectoryNotice]=useState("");
   const dirty = !!value && (!!definitionError || JSON.stringify(content) !== JSON.stringify(value.content) || revision !== value.revision_id);
   const maintenance=useOntologyMaintenance(identity);
   const can=(action:string)=>!referenceBlocked&&maintenance.ready&&maintenance.allowed.includes(action as OntologyAction);
@@ -59,7 +60,42 @@ function OntologyPageContent() {
     }
   },[]);
   const refresh=useCallback(async()=>{setItems((await request<{items:Item[]}>("")).items)},[]);
-  useEffect(()=>{let active=true;const tracker=sequence;const current=++tracker.current;void(async()=>{try{const context=readOntologyReferenceContext(routeLocation.search);pinnedReference.current=!!context.reference?.digest;const list=await request<{items:Item[]}>("");if(!active)return;setItems(list.items);if(context.reference){const {identity:id,revision:rev,digest}=context.reference;const v=await readDetail(id,rev,current,digest);if(active&&current===sequence.current)applyRecord(v)}}catch(error){if(active&&current===sequence.current){withdrawRead();setReferenceBlocked(error instanceof OntologyReferenceError||pinnedReference.current);setMessage(ontologyError(error))}}})();return()=>{active=false;tracker.current++}},[routeLocation.search,applyRecord,readDetail,withdrawRead]);
+  useEffect(()=>{
+    let active=true;
+    const tracker=sequence,current=++tracker.current;
+    const currentRoute=()=>active&&current===sequence.current;
+    void(async()=>{
+      try{
+        const context=readOntologyReferenceContext(routeLocation.search);
+        pinnedReference.current=!!context.reference?.digest;
+        if(context.reference?.digest&&context.capabilityReturn){
+          // A fixed capability reference has its own exact READ authorization.
+          // The optional directory must neither gate nor replace that version.
+          void request<{items:Item[]}>("").then(list=>{
+            if(currentRoute())setItems(list.items);
+          }).catch(()=>{
+            if(currentRoute())setDirectoryNotice("本体目录暂未读到，可返回原能力继续查看。");
+          });
+        }else{
+          const list=await request<{items:Item[]}>("");
+          if(!currentRoute())return;
+          setItems(list.items);
+        }
+        if(context.reference){
+          const {identity:id,revision:rev,digest}=context.reference;
+          const v=await readDetail(id,rev,current,digest);
+          if(currentRoute())applyRecord(v);
+        }
+      }catch(error){
+        if(currentRoute()){
+          withdrawRead();
+          setReferenceBlocked(error instanceof OntologyReferenceError||pinnedReference.current);
+          setMessage(ontologyError(error));
+        }
+      }
+    })();
+    return()=>{active=false;tracker.current++};
+  },[routeLocation.search,applyRecord,readDetail,withdrawRead]);
   const load=useCallback(async(id:string,rev:string,force=false)=>{
     if(dirty&&!force){setMessage("有尚未保存的后继编辑，请先保存或取消编辑，再切换版本。");return}
     const current=++sequence.current;setBusy(true);setMessage("");const expected=items.find(item=>item.ontology_id===id&&item.revision_id===rev)?.digest??null;withdrawRead();
@@ -73,6 +109,7 @@ function OntologyPageContent() {
   }
   const quickRules = content ? (content.schema_version === "business-document-rules.v1" ? <section aria-label="文档核对规则"><h3>文档核对规则</h3><p>适用范围：{content.scope}</p><ul>{content.rules.map(rule => <li key={rule.code}><strong>{rule.name}</strong> · {rule.kind === "REQUIRED_SECTION" ? "必备章节" : "单一字段值"}<label>核对章节 · {rule.name}<input disabled={locked || !editing || !!definitionError} value={rule.section} onChange={event => {setDefinitionText(null); setConfirmSave(false); setContent({ ...content, rules: content.rules.map(item => item.code === rule.code ? { ...item, section: event.target.value } : item) })}}/></label>{rule.kind === "SINGLE_VALUE_FIELD" && <label>字段名称 · {rule.name}<input disabled={locked || !editing || !!definitionError} value={rule.field ?? ""} onChange={event => {setDefinitionText(null); setConfirmSave(false); setContent({ ...content, rules: content.rules.map(item => item.code === rule.code ? { ...item, field: event.target.value } : item) })}}/></label>}</li>)}</ul><p>{content.mappings.length} 个来源映射。满足表示匹配已定义规则，不代表业务内容正确；缺失、待确认和冲突会分别显示。</p></section> : <><label className="ontology-check"><input disabled={locked || !editing || !!definitionError} type="checkbox" checked={content.rules.included_kinds.includes("RETURN")} onChange={e => {setDefinitionText(null); setConfirmSave(false); setContent({ ...content, rules: { ...content.rules, included_kinds: e.target.checked ? ["SALE", "RETURN"] : ["SALE"] } })}} />销售金额冲减退货</label><p>取消记录始终排除；各币种分别计算。变更口径需创建后继修订并重新审核。</p><h3>指标与对象</h3><ul>{content.metrics.map(m => <li key={m.code}>{m.name}</li>)}</ul><p>{content.objects.length} 类业务对象 · {content.mappings.length} 个来源映射</p></>) : null;
   return <main className={"ontology-page"+(editing?" ontology-edit-view":"")}><nav aria-label="面包屑">{editing&&value?<button className="ontology-back" type="button" disabled={locked} onClick={()=>{if(dirty||requestedChange.trim()){setMessage('有未保存的修改或描述，请先保存修改，或选择取消编辑。');return}setEditing(false)}}>← 返回详情</button>:<><a href="/catalog">企业资源</a> / 业务本体</>}</nav><header>{!editing&&<p className="ontology-eyebrow">业务标准与口径</p>}<h1>{value?(editing?`修改 ${value.content.name}`:value.content.name):'业务本体'}</h1>{!value&&<p>管理销售口径与文档核对规则，让每次分析使用可确认、可追溯的业务定义。</p>}{editing?<p className="ontology-edit-subtitle">本体 · 修改草稿{value?` · 基于 ${ontologyRevisionLabel(value.revision_id)}`:' · 尚未保存'}</p>:<span className="ontology-badge">合成测试资料</span>}</header>
+    {directoryNotice&&<p className="ontology-notice">{directoryNotice}</p>}
     <div role="status" aria-live="polite" className="ontology-message">{referenceBlocked?message:maintenance.message||message}</div>{maintenance.pending&&<div className="ontology-notice"><p>正在核对本次提交结果，暂不接受新的维护提交。</p><button type="button" disabled={maintenance.checking} onClick={()=>void maintenance.recover()}>核对提交结果</button></div>}
     {readUnknown&&<button type="button" disabled={busy} onClick={()=>{const q=new URLSearchParams(location.search),id=q.get('ontology'),rev=q.get('revision');if(id&&rev)void load(id,rev,true).catch(e=>setMessage(ontologyError(e)))}}>核对读取结果</button>}
     <div className={"ontology-layout"+(editing?" ontology-editing":value?" ontology-selected":"")}><section aria-label="业务定义目录"><h2>业务定义目录</h2><p>仅显示当前账号有权查看的修订。</p><button disabled={locked} onClick={() => refresh().catch(e => setMessage(ontologyError(e)))}>刷新目录</button>{items.length === 0 && <p>暂无可见定义。</p>}{items.map(i => <button className="ontology-item" disabled={locked} aria-pressed={value?.ontology_id === i.ontology_id && value?.revision_id === i.revision_id} key={i.ontology_id + i.revision_id} onClick={() => load(i.ontology_id, i.revision_id).catch(e => setMessage(ontologyError(e)))}><strong>{i.name}</strong><span className="ontology-revision" title={i.revision_id}>{ontologyRevisionLabel(i.revision_id)}</span></button>)}</section>

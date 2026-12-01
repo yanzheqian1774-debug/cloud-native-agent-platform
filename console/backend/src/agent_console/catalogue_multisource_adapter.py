@@ -5,7 +5,13 @@ from dataclasses import replace
 
 from .catalogue_multisource_protocol import REVISION
 from .catalogue_multisource_protocol import WIRE as VERSION
-from .catalogue_multisource_wire import INSTRUCTIONS, decode, prepared_parts, schema
+from .catalogue_multisource_wire import (
+    INSTRUCTIONS,
+    decode,
+    packed_schema,
+    prepared_parts,
+    schema,
+)
 from .conversation_catalogue_input import (
     current_catalogue,
     dependency_digest,
@@ -72,16 +78,25 @@ class MultisourceUnderstandingTransport(OpenAIResponsesDraftTransport):
                     {
                         "type": "input_text",
                         "text": json.dumps(
-                            binding.frame, ensure_ascii=False, sort_keys=True
+                            binding.frame,
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
                         ),
                     }
                 ],
             },
         )
+        document["input"][-1]["content"][0]["text"] = json.dumps(
+            json.loads(document["input"][-1]["content"][0]["text"]),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
         document["instructions"] = INSTRUCTIONS
         document["text"]["format"]["name"] = "catalogue_multisource_v6"
-        document["text"]["format"]["schema"] = schema(
-            binding.snapshot["input"], binding.frame
+        document["text"]["format"]["schema"] = packed_schema(
+            schema(binding.snapshot["input"], binding.frame)
         )
         payload = json.dumps(
             document, ensure_ascii=False, sort_keys=True, separators=(",", ":")

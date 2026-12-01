@@ -350,8 +350,21 @@ def test_mocked_single_exchange_decodes_same_full_request_without_second_judge(b
 def test_oversized_final_request_is_rejected_before_dispatch_without_lowering_scope(
     build,
 ):
-    with pytest.raises(DraftAssistanceError, match="PROVIDER_INPUT_BOUND_EXCEEDED"):
-        build(16, prior_text="P" * 12000)
+    case = build(16, prior_text="P" * 12000)
+    case.transport.configuration = replace(
+        case.transport.configuration, maximum_input_tokens=len(case.request.payload) - 1
+    )
+    with (
+        bind_catalogue(case.binding),
+        pytest.raises(DraftAssistanceError, match="PROVIDER_INPUT_BOUND_EXCEEDED"),
+    ):
+        case.transport.prepare(
+            invocation_id="offline-bound",
+            content=case.binding.content,
+            profile=case.profile,
+        )
+    assert case.transport.dispatch_count == 0
+    assert len(case.binding.frame["candidates"]) == 16
 
 
 def test_new_48_dependency_contract_and_old_24_contract_are_not_aliased():

@@ -477,6 +477,45 @@ def test_resource_use_admission_failure_is_terminal_and_zero_provider_calls() ->
     assert credentials.calls == transport.dispatch_count == 0
 
 
+@pytest.mark.parametrize(
+    ("failure", "recorded_reason"),
+    [
+        (
+            DraftAssistanceError("PROVIDER_INPUT_BOUND_EXCEEDED"),
+            "PROVIDER_INPUT_BOUND_EXCEEDED",
+        ),
+        (
+            DraftAssistanceError("UNEXPECTED_PREPARE_FAILURE"),
+            "PROVIDER_REQUEST_INVALID",
+        ),
+        (ValueError("private prepare detail"), "PROVIDER_REQUEST_INVALID"),
+    ],
+)
+def test_prepare_failure_preserves_only_typed_input_bound(failure, recorded_reason):
+    service, _, credentials, transport, _resource_use, _ = build()
+
+    def fail_prepare(**_kwargs):
+        raise failure
+
+    transport.prepare = fail_prepare
+    with pytest.raises(DraftAssistanceError):
+        service.begin(context(), key="prepare-failure", content="完整问题")
+    original = service.repository.get_by_key(
+        DraftScope.from_context(context()), "human:alice", "prepare-failure"
+    )
+    assert original.state is DraftInvocationState.FAILED_PRE_DISPATCH
+    assert original.reason_code == recorded_reason
+    assert original.resource_use_id is None
+    assert original.admission_id is None
+    assert original.budget_reservation_id is None
+    assert original.dispatch_fence is None
+    assert original.provider_correlation is None
+    assert credentials.calls == transport.dispatch_count == 0
+    replay = service.begin(context(), key="prepare-failure", content="完整问题")
+    assert replay.invocation == original
+    assert credentials.calls == transport.dispatch_count == 0
+
+
 def test_owner_repair_preserves_provider_reason_code() -> None:
     service, _, _, transport, resource_use, _ = build()
     original = resource_use.record_observation

@@ -5,10 +5,10 @@ import {test,expect,type Page} from '@playwright/test';
 const digest='a'.repeat(64),problem={business_problem_id:'problem',revision_id:'revision',digest:'b'.repeat(64)},ref={resource_id:problem.business_problem_id,revision_id:problem.revision_id,digest:problem.digest};
 async function fixture(page:Page,phase='PLAN',enabled=true,typed=false){
  const question={invocationId:'native-one',questionKey:'question-one',questionDigest:'c'.repeat(64),question:'请确认采用内部交接规范还是外部规范？',expiresAt:'2099-01-01T00:00:00Z',answer:null as string|null,expired:false,...(typed?{answerContract:{contractDigest:'7'.repeat(64)}}:{})};
- const state={question,phase,longRail:false,streamFailure:false,streamUnknown:false,executionState:'RUNNING',failureReason:null as string|null,modelCalls:[] as Record<string,unknown>[],ownerPosts:[] as Record<string,unknown>[],writes:[] as string[],reads:0,relation:'INDEPENDENT',directCurrentWork:false,stale:false,dropStream:false,rejectBefore:false,readUnavailable:false,ownerReceipt:'accepted',hold:null as Promise<void>|null,
+ const state={question,phase,longRail:false,preDispatch:false,streamFailure:false,streamUnknown:false,executionState:'RUNNING',failureReason:null as string|null,modelCalls:[] as Record<string,unknown>[],ownerPosts:[] as Record<string,unknown>[],writes:[] as string[],reads:0,relation:'INDEPENDENT',directCurrentWork:false,stale:false,dropStream:false,rejectBefore:false,readUnavailable:false,ownerReceipt:'accepted',hold:null as Promise<void>|null,
   messages:[{message_id:'original',content:'帮我检查交接材料',author_id:'human:alice',disposition:'GOAL_RECORDED',request_key:'original'}] as Record<string,unknown>[],version:1,last:null as Record<string,unknown>|null,
   journal:{version:7,state:{key:'original-work',phase,pending:phase==='PLAN'?'planning':phase==='EXECUTE'?'execute':undefined,error:phase==='EXECUTE'?'上次执行结果尚待核实':undefined,question:'帮我检查交接材料',problem,messages:[{id:'user:original',text:'帮我检查交接材料'}],log:['原工作已保存'],...(phase==='RUNNING'?{execution:digest}:{})}}};
- await page.route('**/api/**',async route=>{
+ await page.route('**/api/workbench/**',async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.method()==='POST'?req.postDataJSON():null,result=(value:unknown)=>route.fulfill({json:{result:withCurrentWorkForRoute(route.request().url(),value,'human:alice')}});
   if(req.method()!=='GET')state.writes.push(path);
   if(path.endsWith('/session'))return route.fulfill({json:{principal:{principalId:'human:alice',tenantId:'tenant',securityDomain:'domain'},csrfToken:'csrf',session:{}}});
@@ -25,6 +25,7 @@ async function fixture(page:Page,phase='PLAN',enabled=true,typed=false){
    state.modelCalls.push(body);expect(body.conversationRouting).toBe(true);expect(body.parentContextId).toBeUndefined();expect(body.predecessorInvocationId).toBeUndefined();expect(body.conversationId).toBe('routing');
    if(state.rejectBefore)return route.fulfill({status:404,json:{reasonCode:'AUTHORIZATION_NOT_FOUND'}});
    if(state.hold)await state.hold;
+   if(state.preDispatch){const terminal={state:'FAILED_PRE_DISPATCH',reasonCode:'PROVIDER_REQUEST_INVALID',invocationId:'pre-dispatch-original',resultKind:null};state.last=terminal;if(state.dropStream)return route.fulfill({headers:{'Content-Type':'text/event-stream'},body:'event: progress\ndata: {"kind":"stage","stage":"processing"}\n\n'});return result(terminal)}
    if(state.streamFailure||state.streamUnknown){const terminal={state:state.streamUnknown?'OUTCOME_UNKNOWN':'FAILED',reasonCode:state.streamUnknown?null:'OUTPUT_SCHEMA_INVALID',invocationId:'failed-routing',resultKind:null};state.last=terminal;return route.fulfill({headers:{'Content-Type':'text/event-stream'},body:'event: progress\ndata: '+JSON.stringify({kind:'preview',preview:'尚未采纳的生成文字'})+'\n\n'+(state.streamUnknown?'':'event: result\ndata: '+JSON.stringify({status:200,body:{result:terminal}})+'\n\n')})}
    const relation=state.relation,kind=relation==='INDEPENDENT'||state.directCurrentWork?'DIRECT_ANSWER':relation==='CURRENT_QUESTION'?'CURRENT_QUESTION_ANSWER':'NEEDS_CLARIFICATION',n=state.modelCalls.length;
    const response={state:'SUCCEEDED',resultKind:kind,invocationId:'route-'+n,contextId:'route-context',turnId:'route-turn-'+n,turnVersion:1,aggregateVersion:2,answer:kind==='DIRECT_ANSWER'?'HTTP 是传输网页内容的协议。':null,clarificationQuestion:kind==='NEEDS_CLARIFICATION'?'你是补充当前交接检查，还是提出一个独立问题？':null,draft:null,conversationDelivery:{state:'SAVED',messageId:'answer-'+n},conversationRoute:{relation,currentQuestionToken:relation==='CURRENT_QUESTION'?'token':null,contextDigest:'d'.repeat(64)}};
@@ -264,4 +265,14 @@ test('explicit successful logout removes local unsent recovery text',async({page
  await expect(page.getByRole('heading',{name:'已退出登录',exact:true})).toBeVisible();
  expect(deletes).toBe(1);expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('conversation-unsent.v1:')))).toEqual([]);
  expect(s.modelCalls).toHaveLength(0);expect(s.ownerPosts).toHaveLength(0);
+});
+
+test('pre-dispatch failure permits only a new saved user message without old-key replay',async({page})=>{
+ const s=await fixture(page,'PLAN');s.preDispatch=true;await page.goto('/work?conversation=routing');await send(page,'采用区域销售资料');
+ await expect(page.getByText(/这次未能开始处理/)).toBeVisible();await expect(page.getByRole('button',{name:'发送',exact:true})).toBeEnabled();await expect(page.getByRole('button',{name:'继续处理这条问题',exact:true})).toHaveCount(0);
+ const old=s.modelCalls[0];s.preDispatch=false;await send(page,'请按区域比较变化');await expect.poll(()=>s.modelCalls.length).toBe(2);expect(s.modelCalls[1].idempotencyKey).not.toBe(old.idempotencyKey);expect(s.modelCalls[1].conversationMessageId).not.toBe(old.conversationMessageId);expect(s.modelCalls[1].failedRetryOf).toBeUndefined();expect(s.messages.filter(m=>m.content==='采用区域销售资料')).toHaveLength(1);expect(s.ownerPosts).toHaveLength(0);
+});
+test('canonical read releases a restored pre-dispatch pending composer without dispatch',async({page})=>{
+ const s=await fixture(page,'PLAN');s.preDispatch=true;s.dropStream=true;await page.goto('/work?conversation=routing');await send(page,'采用区域销售资料');await expect.poll(()=>s.modelCalls.length).toBe(1);await page.reload();
+ await expect(page.getByText(/这次未能开始处理/)).toBeVisible();await expect(page.getByRole('button',{name:'发送',exact:true})).toBeEnabled();expect(s.modelCalls).toHaveLength(1);await expect(page.getByRole('button',{name:'继续处理这条问题',exact:true})).toHaveCount(0);
 });

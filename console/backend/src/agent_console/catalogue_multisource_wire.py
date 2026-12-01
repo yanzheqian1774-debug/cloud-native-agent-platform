@@ -241,6 +241,57 @@ def schema(snapshot, frame):
     return value
 
 
+def packed_schema(value):
+    """Share exact repeated schema objects; never alter the logical schema."""
+
+    def encoded(item):
+        return json.dumps(
+            item, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode()
+
+    counts, nodes = {}, {}
+
+    def count(item):
+        if isinstance(item, dict):
+            if any(key in item for key in ("type", "anyOf", "allOf")):
+                key = encoded(item)
+                counts[key] = counts.get(key, 0) + 1
+                nodes[key] = item
+            for child in item.values():
+                count(child)
+        elif isinstance(item, list):
+            for child in item:
+                count(child)
+
+    count(value)
+    selected = {
+        key: f"s{index}"
+        for index, key in enumerate(
+            sorted(
+                (key for key, count in counts.items() if count > 1 and len(key) > 120),
+                key=lambda key: (len(key), key),
+            )
+        )
+    }
+
+    def project(item, root=None):
+        if isinstance(item, dict):
+            key = encoded(item)
+            if key in selected and key != root:
+                return {"$ref": "#/$defs/" + selected[key]}
+            return {name: project(child) for name, child in item.items()}
+        if isinstance(item, list):
+            return [project(child) for child in item]
+        return item
+
+    result = project(value)
+    if selected:
+        result["$defs"] = {
+            name: project(nodes[key], root=key) for key, name in selected.items()
+        }
+    return result
+
+
 def prepared_parts(payload):
     sent = json.loads(payload)
     frames = sent["input"]
@@ -249,7 +300,8 @@ def prepared_parts(payload):
     snapshot = json.loads(frames[-1]["content"][0]["text"])
     require(
         sent["instructions"] == INSTRUCTIONS
-        and sent["text"]["format"]["schema"] == schema(snapshot, frame),
+        and sent["text"]["format"]["schema"]
+        in (schema(snapshot, frame), packed_schema(schema(snapshot, frame))),
         "DIALOGUE_PREPARED_CHANGED",
     )
     base = copy.deepcopy(sent)
