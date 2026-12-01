@@ -1427,6 +1427,7 @@ def build_workbench_composition(
                         WorkbenchCursorCodec(foundation.continuation_owner.signing_key),
                         employees=employee_definitions,
                         services=prepared_resource_services or {},
+                        tools=tool_definition_repository,
                     )
                     if business_process_repository is not None
                     else ()

@@ -11,8 +11,11 @@ export function safeBusinessProcessReturn(raw:string|null){
  }catch{return null}
 }
 
-export function businessReferenceHref(kind:'knowledge'|'employee',reference:FixedBusinessReference,returnTo:string){
+export function businessReferenceHref(kind:'knowledge'|'employee'|'skill'|'mcp'|'ontology'|'tool'|'runtime',reference:FixedBusinessReference,returnTo:string){
  const back=safeBusinessProcessReturn(returnTo);if(!back)return null;
  if(kind==='employee')return '/employees?'+new URLSearchParams({employeeDefinitionId:reference.resource_id,employeeDefinitionRevisionId:reference.revision_id,employeeDefinitionDigest:reference.digest,section:'capabilities',detail:'1',businessProcessReturn:back});
- return '/knowledge?'+new URLSearchParams({kind:'knowledge',query:reference.resource_id,selected:reference.resource_id,resourceRevision:reference.revision_id,resourceDigest:reference.digest,businessProcessReturn:back});
+ if(kind==='tool')return '/tools/draft?'+new URLSearchParams({id:reference.resource_id,revision:reference.revision_id,digest:reference.digest,businessProcessReturn:back});
+ if(kind==='ontology')return '/ontology?'+new URLSearchParams({ontology:reference.resource_id,revision:reference.revision_id,digest:reference.digest,businessProcessReturn:back});
+ if(kind==='runtime')return '/runtime-profiles?'+new URLSearchParams({resourceId:reference.resource_id,resourceRevision:reference.revision_id,resourceDigest:reference.digest,businessProcessReturn:back});
+ return ({knowledge:'/knowledge',skill:'/skills',mcp:'/mcp'}[kind])+'?' +new URLSearchParams({kind,query:reference.resource_id,selected:reference.resource_id,resourceRevision:reference.revision_id,resourceDigest:reference.digest,businessProcessReturn:back});
 }

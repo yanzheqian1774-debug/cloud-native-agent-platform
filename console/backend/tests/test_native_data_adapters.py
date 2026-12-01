@@ -9,7 +9,7 @@ def test_exact_registered_delivery_and_unsupported_sales():
     descriptors = capabilities("synthetic-delivery-source.v1")
     assert len(descriptors) == 1
     resolve(descriptors[0]).validate(source_document())
-    assert capabilities("sales-diagnostic-source.v1") == []
+    assert len(capabilities("sales-diagnostic-source.v1")) == 1
     assert capabilities("unregistered-source.v9") == []
 
 

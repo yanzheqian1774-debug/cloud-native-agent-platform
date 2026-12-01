@@ -80,12 +80,15 @@ def discover(automation, call, policy, *, scoped_rows=None, scope_observation=No
         )
         for r in refs
     )
+    # Optional probes can wrap SQL errors; rollback their savepoint before
+    # the caller performs mandatory fresh context READs in the owner transaction.
     try:
         # Existing require_available=True/current-context owner path. Do not use
         # generic require's false fallback to classify authority availability.
-        allowed = call.authority.current_action_grants(probes)
-        if len(allowed) != len(refs) or any(type(x) is not bool for x in allowed):
-            raise AuthorityError("AUTHORIZATION_STATE_UNAVAILABLE")
+        with call.connection.transaction():
+            allowed = call.authority.current_action_grants(probes)
+            if len(allowed) != len(refs) or any(type(x) is not bool for x in allowed):
+                raise AuthorityError("AUTHORIZATION_STATE_UNAVAILABLE")
     except AuthorityError:
         observed.update(scanComplete=False, authorityState="UNAVAILABLE")
         return [], observed
@@ -93,7 +96,8 @@ def discover(automation, call, policy, *, scoped_rows=None, scope_observation=No
     for ref, readable, probe in zip(refs, allowed, probes, strict=True):
         if not readable:
             try:
-                denied = explicitly_denied(automation, call, probe)
+                with call.connection.transaction():
+                    denied = explicitly_denied(automation, call, probe)
             except (AuthorityError, AttributeError):
                 denied = False
                 observed["authorityState"] = "UNAVAILABLE"
@@ -104,47 +108,48 @@ def discover(automation, call, policy, *, scoped_rows=None, scope_observation=No
                 observed["scanComplete"] = False
             continue  # No hidden name/body, and no uniqueness from expiry.
         try:
-            require_read(call.authority, principal, "KNOWLEDGE", ref)
-            content, name = read_published(call.connection, scope, "KNOWLEDGE", ref)
-            text = content["documents"][0]["chunks"][0]["content"]
-            if not isinstance(text, str) or not text.lstrip().startswith("{"):
-                continue
-            raw = json.loads(text)
-            if (
-                not isinstance(raw, dict)
-                or raw.get("synthetic") is not True
-                or raw.get("schemaVersion") not in SCHEMAS
-            ):
-                continue  # Explicitly outside this versioned registered corpus.
-            checked = validate(
-                "knowledge",
-                content,
-                ReadableSourceValidation((source_digest(content),)),
-            )
-            offer = describe(raw, {"state": "UNVERIFIED", "operations": []})
-            item = dict(
-                source=ref.model_dump(mode="json"),
-                name=name,
-                label=offer["label"],
-                sourceSchema=checked["sourceSchema"],
-                sourceContentDigest=checked["sourceContentDigest"],
-                synthetic=True,
-                periods=raw.get("periods", []),
-                documentTitles=[
-                    d["title"]
-                    for d in raw.get("documents", [])
-                    if isinstance(d, dict) and isinstance(d.get("title"), str)
-                ],
-            )
-            if isinstance(raw.get("title"), str):
-                item["sourceTitle"] = raw["title"]
-            if checked["sourceSchema"] == "document-review-source.v1":
-                item["documentMetadata"] = [
-                    {k: d[k] for k in ("id", "title", "role", "scope") if k in d}
-                    for d in raw.get("documents", [])
-                    if isinstance(d, dict)
-                ]
-            result.append(item)
+            with call.connection.transaction():
+                require_read(call.authority, principal, "KNOWLEDGE", ref)
+                content, name = read_published(call.connection, scope, "KNOWLEDGE", ref)
+                text = content["documents"][0]["chunks"][0]["content"]
+                if not isinstance(text, str) or not text.lstrip().startswith("{"):
+                    continue
+                raw = json.loads(text)
+                if (
+                    not isinstance(raw, dict)
+                    or raw.get("synthetic") is not True
+                    or raw.get("schemaVersion") not in SCHEMAS
+                ):
+                    continue  # Explicitly outside this versioned registered corpus.
+                checked = validate(
+                    "knowledge",
+                    content,
+                    ReadableSourceValidation((source_digest(content),)),
+                )
+                offer = describe(raw, {"state": "UNVERIFIED", "operations": []})
+                item = dict(
+                    source=ref.model_dump(mode="json"),
+                    name=name,
+                    label=offer["label"],
+                    sourceSchema=checked["sourceSchema"],
+                    sourceContentDigest=checked["sourceContentDigest"],
+                    synthetic=True,
+                    periods=raw.get("periods", []),
+                    documentTitles=[
+                        d["title"]
+                        for d in raw.get("documents", [])
+                        if isinstance(d, dict) and isinstance(d.get("title"), str)
+                    ],
+                )
+                if isinstance(raw.get("title"), str):
+                    item["sourceTitle"] = raw["title"]
+                if checked["sourceSchema"] == "document-review-source.v1":
+                    item["documentMetadata"] = [
+                        {k: d[k] for k in ("id", "title", "role", "scope") if k in d}
+                        for d in raw.get("documents", [])
+                        if isinstance(d, dict)
+                    ]
+                result.append(item)
         except (AuthorityError, PlanningError, ValueError, KeyError, TypeError):
             # A publication/digest/schema race is not a known authorization deny.
             observed["sourceUnavailableCount"] += 1

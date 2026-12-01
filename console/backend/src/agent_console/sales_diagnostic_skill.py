@@ -3,6 +3,7 @@
 import re
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
+from typing import ClassVar
 
 from .plan_suggestion_domain import ExactReference
 from .resource_use_domain import canonical_digest
@@ -268,3 +269,228 @@ class SalesDiagnosticSkillExecutor:
         if operation == "RENDER_REPORT":
             output["title"] = "销售变化诊断 · 固定合成数据"
         return SkillExecutorResult(True, output, "sales-diagnostic:" + invocation_id)
+
+
+class NativeSalesTools:
+    """Bounded tools for the existing governed Native loop, not an authority."""
+
+    answer_schema: ClassVar[dict] = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "reportDigest": {"type": "string"},
+            "inspectedRowIds": {"type": "array", "items": {"type": "string"}},
+            "businessAcceptance": {"type": "boolean", "enum": [False]},
+        },
+        "required": ["reportDigest", "inspectedRowIds", "businessAcceptance"],
+    }
+
+    def __init__(self, source, reference):
+        from agent_runtime.native_loop import snapshot
+
+        self.source, self.reference = snapshot(source), snapshot(reference)
+        validate_source(self.source)
+        self.rows = {
+            row["values"]["rowId"]: row
+            for row in verify_snapshot(self.source["snapshot"])["rows"]
+        }
+        self._report = None
+        self.tools = tuple(self._tool(name) for name in NATIVE_SALES_CONTRACT["tools"])
+
+    def _tool(self, name):
+        from agent_runtime.native_loop import Tool, digest
+
+        schema = {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": False,
+        }
+        if name == "inspect_rows":
+            schema["properties"] = {
+                "rowIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "uniqueItems": True,
+                    "items": {"type": "string"},
+                }
+            }
+            schema["required"] = ["rowIds"]
+        descriptions = {
+            "inspect_source": (
+                "Read declared periods, tax-exclusive net-sales metric, "
+                "currencies and limits."
+            ),
+            "summarize_sales": (
+                "Compute each declared period by region/channel/product and currency; "
+                "no FX or causal inference."
+            ),
+            "inspect_rows": (
+                "Read exact original snapshot rows and source line numbers, "
+                "including excluded rows."
+            ),
+            "build_report": (
+                "Build the sales evidence report; first declared period is reference, "
+                "second current, never business acceptance."
+            ),
+        }
+        return Tool(
+            name,
+            "1",
+            digest({"adapter": NATIVE_SALES_DIGEST, "tool": name, "schema": schema}),
+            descriptions[name],
+            schema,
+            lambda args: self.validate(name, args),
+        )
+
+    def validate(self, name, arguments):
+        if not isinstance(arguments, dict):
+            raise ValueError("NATIVE_SALES_ARGUMENTS_INVALID")
+        if name == "inspect_rows":
+            ids = arguments.get("rowIds")
+            if (
+                set(arguments) != {"rowIds"}
+                or not isinstance(ids, list)
+                or not 1 <= len(ids) <= 32
+                or any(not isinstance(i, str) or i not in self.rows for i in ids)
+                or len(set(ids)) != len(ids)
+            ):
+                raise ValueError("NATIVE_SALES_ROW_SELECTION_INVALID")
+        elif name not in NATIVE_SALES_CONTRACT["tools"] or arguments:
+            raise ValueError("NATIVE_SALES_ARGUMENTS_INVALID")
+
+    def invoke(self, name, arguments):
+        from agent_runtime.native_loop import digest, snapshot
+
+        self.validate(name, arguments)
+        provenance = {
+            "sourceSnapshot": self.reference,
+            "sourceDigest": canonical_digest(self.source),
+            "adapterDigest": NATIVE_SALES_DIGEST,
+        }
+        if name == "inspect_source":
+            return snapshot(
+                {
+                    **provenance,
+                    "metric": METRIC,
+                    "periods": self.source["periods"],
+                    "referencePeriod": self.source["periods"][0],
+                    "currentPeriod": self.source["periods"][1],
+                    "rowCount": len(self.rows),
+                    "currencies": sorted(
+                        {r["values"]["currency"] for r in self.rows.values()}
+                    ),
+                    "synthetic": True,
+                    "limitations": [
+                        "SYNTHETIC_ONLY",
+                        "NO_CROSS_CURRENCY_SUM",
+                        "OBSERVATIONAL_NOT_CAUSAL",
+                    ],
+                }
+            )
+        if name == "inspect_rows":
+            return snapshot(
+                {**provenance, "rows": [self.rows[i] for i in arguments["rowIds"]]}
+            )
+        report = analyze_sales(self.source, self.reference)
+        required = sorted(
+            {
+                row_id
+                for item in report["currencyComparisons"]
+                for ids in item["sourceRows"].values()
+                for row_id in ids
+            }
+            | {r["rowId"] for r in report["excludedRows"]}
+        )
+        if name == "summarize_sales":
+            return snapshot(
+                {
+                    **provenance,
+                    "periods": report["periods"],
+                    "metric": METRIC,
+                    "currencyComparisons": report["currencyComparisons"],
+                    "dimensions": report["dimensions"],
+                    "excludedRows": report["excludedRows"],
+                    "requiredRowIds": required,
+                }
+            )
+        report.update(
+            provenance,
+            operation="RENDER_REPORT",
+            title="地区销售观察 · 固定合成快照",
+            requiredRowIds=required,
+        )
+        report["reportDigest"] = digest(report)
+        self._report = snapshot(report)
+        return snapshot(report)
+
+    def verify(self, context, answer):
+        from agent_runtime.native_loop import digest
+
+        from .sales_evaluation import CHECKS, evaluate_sales
+
+        observations = [
+            o for o in context["observations"] if o.get("kind") == "TOOL_RESULT"
+        ]
+        reports = [
+            o.get("output") for o in observations if o.get("tool") == "build_report"
+        ]
+        if not reports or self._report is None:
+            return {"passed": False, "missing": ["REPORT_REQUIRED"]}
+        report = reports[-1]
+        if report != self._report or report.get("reportDigest") != digest(
+            {k: v for k, v in report.items() if k != "reportDigest"}
+        ):
+            return {"passed": False, "missing": ["REPORT_IDENTITY_MISMATCH"]}
+        checks = {
+            name: evaluate_sales(name, self.source, report, self.reference)[0]
+            for name in CHECKS
+        }
+        if any(value != "SATISFIED" for value in checks.values()):
+            return {"passed": False, "missing": ["INDEPENDENT_CHECK_FAILED"]}
+        inspected = set()
+        for observation in observations:
+            if observation.get("tool") != "inspect_rows":
+                continue
+            value = observation.get("output")
+            if (
+                not isinstance(value, dict)
+                or value.get("sourceSnapshot") != self.reference
+                or value.get("sourceDigest") != canonical_digest(self.source)
+                or value.get("adapterDigest") != NATIVE_SALES_DIGEST
+            ):
+                return {"passed": False, "missing": ["ROW_PROVENANCE_MISMATCH"]}
+            for row in value.get("rows", []):
+                row_id = (
+                    row.get("values", {}).get("rowId")
+                    if isinstance(row, dict)
+                    else None
+                )
+                if row_id not in self.rows or row != self.rows[row_id]:
+                    return {"passed": False, "missing": ["ROW_PROVENANCE_MISMATCH"]}
+                inspected.add(row_id)
+        if not set(report["requiredRowIds"]) <= inspected:
+            return {"passed": False, "missing": ["ORIGINAL_ROWS_NOT_CHECKED"]}
+        if answer != {
+            "reportDigest": report["reportDigest"],
+            "inspectedRowIds": report["requiredRowIds"],
+            "businessAcceptance": False,
+        }:
+            return {"passed": False, "missing": ["ANSWER_EVIDENCE_MISMATCH"]}
+        return {"passed": True, "checks": checks, "businessAcceptance": False}
+
+
+NATIVE_SALES_CONTRACT = {
+    "schemaVersion": "native-data-adapter.v1",
+    "adapterId": "native-sales-diagnostic-readonly",
+    "adapterRevision": "1",
+    "sourceSchema": "sales-diagnostic-source.v1",
+    "computation": CONFIG,
+    "verification": "sales_evaluation.v1-five-checks",
+    "tools": ["inspect_source", "summarize_sales", "inspect_rows", "build_report"],
+    "effects": "READ_ONLY",
+    "externalWrites": False,
+    "finish": "INDEPENDENT_CHECKS_AND_ORIGINAL_SNAPSHOT_ROWS",
+}
+NATIVE_SALES_DIGEST = canonical_digest(NATIVE_SALES_CONTRACT)

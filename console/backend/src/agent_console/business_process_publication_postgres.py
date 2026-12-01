@@ -183,7 +183,7 @@ class BusinessProcessPublicationRepository:
             raise BusinessProcessStorageError("BUSINESS_PROCESS_RECORD_CORRUPT")
         content = BusinessProcessContent.model_validate(revision["record"]["content"])
         if content.source_materials or any(
-            item.employee for item in content.activities
+            item.employee or item.resources for item in content.activities
         ):
             if validate_references is None:
                 raise BusinessProcessStorageError(

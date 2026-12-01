@@ -6,6 +6,8 @@ from .native_delivery_tools import CONFIGURATION_DIGEST as DELIVERY_DIGEST
 from .native_delivery_tools import NativeDeliveryTools
 from .native_diagnostic_tools import NativeDiagnosticTools
 from .resource_use_domain import canonical_digest
+from .sales_diagnostic_skill import NATIVE_SALES_DIGEST, NativeSalesTools
+from .sales_diagnostic_skill import validate_source as validate_sales
 from .tabular_diagnostic_skill import CONFIGURATION as TABULAR_COMPUTATION
 from .tabular_diagnostic_skill import validate_source as validate_tabular
 
@@ -40,6 +42,8 @@ class NativeDataAdapter:
             raise ValueError("NATIVE_DATA_SOURCE_SCHEMA_MISMATCH")
         if self.library_type is NativeDiagnosticTools:
             validate_tabular(source)
+        elif self.library_type is NativeSalesTools:
+            validate_sales(source)
         else:
             from .synthetic_delivery_skill import analyze
 
@@ -87,6 +91,14 @@ ADAPTERS = (
         "synthetic-delivery-source.v1",
         OPERATIONS,
         NativeDeliveryTools,
+    ),
+    NativeDataAdapter(
+        "native-sales-diagnostic-readonly",
+        "1",
+        NATIVE_SALES_DIGEST,
+        "sales-diagnostic-source.v1",
+        OPERATIONS,
+        NativeSalesTools,
     ),
 )
 

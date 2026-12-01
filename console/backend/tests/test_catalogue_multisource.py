@@ -423,8 +423,12 @@ def test_actual_authority_unavailable_never_becomes_known_deny_or_empty_complete
     def unavailable(probes):
         raise AuthorityError("AUTHORIZATION_STATE_UNAVAILABLE")
 
+    from contextlib import nullcontext
+
     call = NS(
-        context=ctx, connection=NS(), authority=NS(current_action_grants=unavailable)
+        context=ctx,
+        connection=NS(transaction=nullcontext),
+        authority=NS(current_action_grants=unavailable),
     )
     automation = NS(
         bound_app=lambda c: NS(

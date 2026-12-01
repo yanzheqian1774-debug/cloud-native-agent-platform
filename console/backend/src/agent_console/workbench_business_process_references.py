@@ -3,9 +3,15 @@
 from dataclasses import replace
 
 from .authority_contracts import AuthorityError
+from .business_capability import (
+    BusinessCapabilityError,
+    CapabilityBinding,
+    FixedReference,
+)
 from .digital_employee_definition import EmployeeDefinitionError
 from .execution_domain import ScopeIdentity
 from .knowledge_repository import KnowledgeRepositoryError
+from .workbench_business_capability import CapabilityReferences
 from .workbench_business_problem import OwnerPrincipal
 from .workbench_owner_authorization import WorkbenchOwnerError
 from .workbench_prepared_resources import PreparedResourceOwner
@@ -13,10 +19,13 @@ from .workbench_resource_directory import target
 
 
 class BusinessProcessReferences:
-    def __init__(self, employees=None, services=None):
+    def __init__(self, employees=None, services=None, tools=None):
         self.employees = employees
         self.services = services or {}
         self.resources = PreparedResourceOwner(self.services)
+        self.binding_reader = CapabilityReferences(
+            employees, self.services, tools=tools
+        )
 
     def read(self, call, kind, reference, *, require_published=False):
         scope = ScopeIdentity(
@@ -99,9 +108,42 @@ class BusinessProcessReferences:
             ("employee", item.employee) for item in content.activities if item.employee
         ]
 
+    def read_activity_resource(self, call, binding, *, require_published=False):
+        scope = ScopeIdentity(
+            call.context.scope.tenant_id, call.context.scope.security_domain
+        )
+        if binding.kind.value == "EMPLOYEE" and self.employees is None:
+            self.unavailable()
+        try:
+            declaration = CapabilityBinding(
+                binding.kind,
+                FixedReference(
+                    binding.reference.resource_id,
+                    binding.reference.revision_id,
+                    binding.reference.digest,
+                ),
+                binding.purpose,
+            )
+            return self.binding_reader.validate_binding(
+                call, scope, declaration, require_published=require_published
+            )
+        except AuthorityError as error:
+            raise WorkbenchOwnerError(
+                "BUSINESS_PROCESS_REFERENCE_NOT_FOUND", 404
+            ) from error
+        except BusinessCapabilityError as error:
+            raise WorkbenchOwnerError(
+                "BUSINESS_PROCESS_REFERENCE_UNAVAILABLE", 409
+            ) from error
+
     def validate(self, call, content, *, require_published=False):
         for kind, reference in self.references(content):
             self.read(call, kind, reference, require_published=require_published)
+        for activity in content.activities:
+            for binding in activity.resources:
+                self.read_activity_resource(
+                    call, binding, require_published=require_published
+                )
 
     def describe(self, call, content):
         """Hide failed reference names without hiding the business definition."""
@@ -120,7 +162,28 @@ class BusinessProcessReferences:
             except WorkbenchOwnerError:
                 result.update(status="UNAVAILABLE")
             items[key] = result
-        return {"items": list(items.values()), "executionAuthorized": False}
+        activity_items = []
+        for activity in content.activities:
+            for binding in activity.resources:
+                item = dict(
+                    kind={"RUNTIME_PROFILE": "runtime"}.get(
+                        binding.kind.value, binding.kind.value.lower()
+                    ),
+                    reference=binding.reference.model_dump(mode="json"),
+                    activityId=activity.activity_id,
+                    bindingId=binding.binding_id,
+                    purpose=binding.purpose,
+                )
+                try:
+                    value = self.read_activity_resource(call, binding)
+                    item.update(status="AVAILABLE", name=value["name"])
+                except WorkbenchOwnerError:
+                    item.update(status="UNAVAILABLE")
+                activity_items.append(item)
+        return {
+            "items": [*items.values(), *activity_items],
+            "executionAuthorized": False,
+        }
 
     @staticmethod
     def check_published(state):

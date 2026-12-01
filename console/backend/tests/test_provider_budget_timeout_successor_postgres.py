@@ -22,6 +22,7 @@ from agent_console.provider_budget_context_adoption import (
 )
 from agent_console.provider_budget_extension import context_limits
 from budget_timeout_successor_fixture import check_retained_pg_reads, setup_timeout
+from closed_database_backends import await_closed_backends
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from pydantic import ValidationError
@@ -47,6 +48,7 @@ def isolated_database():
         yield make_conninfo(url, dbname=name)
     finally:
         with psycopg.connect(url, autocommit=True) as c:
+            await_closed_backends(c, name, client_backends_only=True)
             assert (
                 c.execute(
                     "SELECT count(*) FROM pg_stat_activity WHERE datname=%s "

@@ -1,0 +1,1838 @@
+{
+  "schemaVersion": "native-data-output.v1",
+  "operation": "RENDER_REPORT",
+  "synthetic": true,
+  "source": {
+    "metric": "RECOGNIZED_NET_SALES_EXCLUDING_TAX",
+    "periods": [
+      "2026-08",
+      "2026-09"
+    ],
+    "provenance": "MANUALLY_CONSTRUCTED_SYNTHETIC_NOT_ENTERPRISE_DATA",
+    "schemaVersion": "sales-diagnostic-source.v1",
+    "snapshot": {
+      "columnMapping": {
+        "channel": "channel",
+        "cost": "cost",
+        "currency": "currency",
+        "kind": "kind",
+        "netSales": "netSales",
+        "period": "period",
+        "product": "product",
+        "region": "region",
+        "rowId": "rowId",
+        "status": "status"
+      },
+      "format": "CSV_UTF8",
+      "rows": [
+        {
+          "sourceLine": 2,
+          "values": {
+            "channel": "Online",
+            "cost": "360",
+            "currency": "CNY",
+            "kind": "SALE",
+            "netSales": "600",
+            "period": "2026-08",
+            "product": "A",
+            "region": "North",
+            "rowId": "S01",
+            "status": "POSTED"
+          }
+        },
+        {
+          "sourceLine": 3,
+          "values": {
+            "channel": "Direct",
+            "cost": "240",
+            "currency": "CNY",
+            "kind": "SALE",
+            "netSales": "400",
+            "period": "2026-08",
+            "product": "B",
+            "region": "South",
+            "rowId": "S02",
+            "status": "POSTED"
+          }
+        },
+        {
+          "sourceLine": 4,
+          "values": {
+            "channel": "Online",
+            "cost": "280",
+            "currency": "CNY",
+            "kind": "SALE",
+            "netSales": "400",
+            "period": "2026-09",
+            "product": "A",
+            "region": "North",
+            "rowId": "S03",
+            "status": "POSTED"
+          }
+        },
+        {
+          "sourceLine": 5,
+          "values": {
+            "channel": "Direct",
+            "cost": "310",
+            "currency": "CNY",
+            "kind": "SALE",
+            "netSales": "450",
+            "period": "2026-09",
+            "product": "B",
+            "region": "South",
+            "rowId": "S04",
+            "status": "POSTED"
+          }
+        },
+        {
+          "sourceLine": 6,
+          "values": {
+            "channel": "Direct",
+            "cost": "-30",
+            "currency": "CNY",
+            "kind": "RETURN",
+            "netSales": "-50",
+            "period": "2026-09",
+            "product": "B",
+            "region": "South",
+            "rowId": "S05",
+            "status": "POSTED"
+          }
+        },
+        {
+          "sourceLine": 7,
+          "values": {
+            "channel": "Partner",
+            "cost": "60",
+            "currency": "EUR",
+            "kind": "SALE",
+            "netSales": "100",
+            "period": "2026-08",
+            "product": "C",
+            "region": "Europe",
+            "rowId": "S06",
+            "status": "POSTED"
+          }
+        },
+        {
+          "sourceLine": 8,
+          "values": {
+            "channel": "Partner",
+            "cost": "78",
+            "currency": "EUR",
+            "kind": "SALE",
+            "netSales": "120",
+            "period": "2026-09",
+            "product": "C",
+            "region": "Europe",
+            "rowId": "S07",
+            "status": "POSTED"
+          }
+        },
+        {
+          "sourceLine": 9,
+          "values": {
+            "channel": "Partner",
+            "cost": "60",
+            "currency": "JPY",
+            "kind": "SALE",
+            "netSales": "100",
+            "period": "2026-09",
+            "product": "D",
+            "region": "Japan",
+            "rowId": "S08",
+            "status": "POSTED"
+          }
+        },
+        {
+          "sourceLine": 10,
+          "values": {
+            "channel": "Online",
+            "cost": "100",
+            "currency": "CNY",
+            "kind": "SALE",
+            "netSales": "9999",
+            "period": "2026-09",
+            "product": "A",
+            "region": "North",
+            "rowId": "S09",
+            "status": "CANCELLED"
+          }
+        }
+      ],
+      "schemaVersion": "tabular-snapshot.v1",
+      "snapshotDigest": "4c2cac92af4cfae146f03734c0b30e264a19ec2cf40ccca92aee609616948d42",
+      "sourceBytesSha256": "c42df522496e66fadbf95f816849134f790c785e3b18a6655e141941d67906d6",
+      "sourceId": "synthetic-sales-v1"
+    },
+    "synthetic": true
+  },
+  "sourceSnapshot": {
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "resource_id": "monitoring-fixture",
+    "revision_id": "1"
+  },
+  "sourceDigest": "8e3dfeabb34cdcee26d523e8a94b46e93c5c4338c43f33ce81e2b1f1ce925391",
+  "adapter": {
+    "adapterId": "native-sales-diagnostic-readonly",
+    "adapterRevision": "1",
+    "configurationDigest": "1e148a5a305d42aafc669f374932a46b6f1b3bd28726d0f53b75a04506b8f871",
+    "sourceSchema": "sales-diagnostic-source.v1",
+    "operations": [
+      "READ_DATA",
+      "VALIDATE_DATA",
+      "ANALYZE_DATA",
+      "RENDER_REPORT"
+    ],
+    "effectPolicy": "READ_ONLY",
+    "externalWrites": false
+  },
+  "businessConclusion": "UNDETERMINED",
+  "externalWrites": false,
+  "limitations": [
+    "Bounded source evidence; not business acceptance."
+  ],
+  "nativeLoop": {
+    "answer": {
+      "businessAcceptance": false,
+      "inspectedRowIds": [
+        "S01",
+        "S02",
+        "S03",
+        "S04",
+        "S05",
+        "S06",
+        "S07",
+        "S08",
+        "S09"
+      ],
+      "reportDigest": "8f9b28c31026284eb97a567a427b6895495554ef6336e0bd0de1807c1f4d2292"
+    },
+    "reason": "VERIFIED",
+    "status": "SUCCEEDED",
+    "trace": [
+      {
+        "decision": {
+          "action": "TOOL",
+          "arguments": {},
+          "tool": "inspect_source"
+        },
+        "observation": {
+          "arguments": {},
+          "digest": "a7b88b1dd207e747c275bcfac166090e53081bd7b4d2d678b0453abafd30bc38",
+          "kind": "TOOL_RESULT",
+          "output": {
+            "adapterDigest": "1e148a5a305d42aafc669f374932a46b6f1b3bd28726d0f53b75a04506b8f871",
+            "currencies": [
+              "CNY",
+              "EUR",
+              "JPY"
+            ],
+            "currentPeriod": "2026-09",
+            "limitations": [
+              "SYNTHETIC_ONLY",
+              "NO_CROSS_CURRENCY_SUM",
+              "OBSERVATIONAL_NOT_CAUSAL"
+            ],
+            "metric": "RECOGNIZED_NET_SALES_EXCLUDING_TAX",
+            "periods": [
+              "2026-08",
+              "2026-09"
+            ],
+            "referencePeriod": "2026-08",
+            "rowCount": 9,
+            "sourceDigest": "8e3dfeabb34cdcee26d523e8a94b46e93c5c4338c43f33ce81e2b1f1ce925391",
+            "sourceSnapshot": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "resource_id": "monitoring-fixture",
+              "revision_id": "1"
+            },
+            "synthetic": true
+          },
+          "revision": "1",
+          "tool": "inspect_source"
+        },
+        "observationDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "step": 0
+      },
+      {
+        "decision": {
+          "action": "TOOL",
+          "arguments": {},
+          "tool": "summarize_sales"
+        },
+        "observation": {
+          "arguments": {},
+          "digest": "5e6e6aef5947eb29f3542b36963c8d4c2d0fad6d115edf2782fd684c3faff2e1",
+          "kind": "TOOL_RESULT",
+          "output": {
+            "adapterDigest": "1e148a5a305d42aafc669f374932a46b6f1b3bd28726d0f53b75a04506b8f871",
+            "currencyComparisons": [
+              {
+                "currency": "CNY",
+                "grossProfit": {
+                  "baseline": "400.00",
+                  "changeRate": "-0.4",
+                  "current": "240.00",
+                  "delta": "-160.00",
+                  "rateReason": null
+                },
+                "netSales": {
+                  "baseline": "1000.00",
+                  "changeRate": "-0.2",
+                  "current": "800.00",
+                  "delta": "-200.00",
+                  "rateReason": null
+                },
+                "sourceRows": {
+                  "2026-08": [
+                    "S01",
+                    "S02"
+                  ],
+                  "2026-09": [
+                    "S03",
+                    "S04",
+                    "S05"
+                  ]
+                }
+              },
+              {
+                "currency": "EUR",
+                "grossProfit": {
+                  "baseline": "40.00",
+                  "changeRate": "0.05",
+                  "current": "42.00",
+                  "delta": "2.00",
+                  "rateReason": null
+                },
+                "netSales": {
+                  "baseline": "100.00",
+                  "changeRate": "0.2",
+                  "current": "120.00",
+                  "delta": "20.00",
+                  "rateReason": null
+                },
+                "sourceRows": {
+                  "2026-08": [
+                    "S06"
+                  ],
+                  "2026-09": [
+                    "S07"
+                  ]
+                }
+              },
+              {
+                "currency": "JPY",
+                "grossProfit": {
+                  "baseline": "0.00",
+                  "changeRate": null,
+                  "current": "40.00",
+                  "delta": "40.00",
+                  "rateReason": "BASELINE_ZERO"
+                },
+                "netSales": {
+                  "baseline": "0.00",
+                  "changeRate": null,
+                  "current": "100.00",
+                  "delta": "100.00",
+                  "rateReason": "BASELINE_ZERO"
+                },
+                "sourceRows": {
+                  "2026-08": [],
+                  "2026-09": [
+                    "S08"
+                  ]
+                }
+              }
+            ],
+            "dimensions": {
+              "channel": [
+                {
+                  "baseline": "600.00",
+                  "changeRate": "-0.3333333333333333333333333333",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "-200.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S01"
+                    ],
+                    "2026-09": [
+                      "S03"
+                    ]
+                  },
+                  "value": "Online"
+                },
+                {
+                  "baseline": "400.00",
+                  "changeRate": "0",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "0.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S02"
+                    ],
+                    "2026-09": [
+                      "S04",
+                      "S05"
+                    ]
+                  },
+                  "value": "Direct"
+                },
+                {
+                  "baseline": "100.00",
+                  "changeRate": "0.2",
+                  "currency": "EUR",
+                  "current": "120.00",
+                  "delta": "20.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S06"
+                    ],
+                    "2026-09": [
+                      "S07"
+                    ]
+                  },
+                  "value": "Partner"
+                },
+                {
+                  "baseline": "0.00",
+                  "changeRate": null,
+                  "currency": "JPY",
+                  "current": "100.00",
+                  "delta": "100.00",
+                  "rateReason": "BASELINE_ZERO",
+                  "sourceRows": {
+                    "2026-08": [],
+                    "2026-09": [
+                      "S08"
+                    ]
+                  },
+                  "value": "Partner"
+                }
+              ],
+              "product": [
+                {
+                  "baseline": "600.00",
+                  "changeRate": "-0.3333333333333333333333333333",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "-200.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S01"
+                    ],
+                    "2026-09": [
+                      "S03"
+                    ]
+                  },
+                  "value": "A"
+                },
+                {
+                  "baseline": "400.00",
+                  "changeRate": "0",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "0.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S02"
+                    ],
+                    "2026-09": [
+                      "S04",
+                      "S05"
+                    ]
+                  },
+                  "value": "B"
+                },
+                {
+                  "baseline": "100.00",
+                  "changeRate": "0.2",
+                  "currency": "EUR",
+                  "current": "120.00",
+                  "delta": "20.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S06"
+                    ],
+                    "2026-09": [
+                      "S07"
+                    ]
+                  },
+                  "value": "C"
+                },
+                {
+                  "baseline": "0.00",
+                  "changeRate": null,
+                  "currency": "JPY",
+                  "current": "100.00",
+                  "delta": "100.00",
+                  "rateReason": "BASELINE_ZERO",
+                  "sourceRows": {
+                    "2026-08": [],
+                    "2026-09": [
+                      "S08"
+                    ]
+                  },
+                  "value": "D"
+                }
+              ],
+              "region": [
+                {
+                  "baseline": "600.00",
+                  "changeRate": "-0.3333333333333333333333333333",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "-200.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S01"
+                    ],
+                    "2026-09": [
+                      "S03"
+                    ]
+                  },
+                  "value": "North"
+                },
+                {
+                  "baseline": "400.00",
+                  "changeRate": "0",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "0.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S02"
+                    ],
+                    "2026-09": [
+                      "S04",
+                      "S05"
+                    ]
+                  },
+                  "value": "South"
+                },
+                {
+                  "baseline": "100.00",
+                  "changeRate": "0.2",
+                  "currency": "EUR",
+                  "current": "120.00",
+                  "delta": "20.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S06"
+                    ],
+                    "2026-09": [
+                      "S07"
+                    ]
+                  },
+                  "value": "Europe"
+                },
+                {
+                  "baseline": "0.00",
+                  "changeRate": null,
+                  "currency": "JPY",
+                  "current": "100.00",
+                  "delta": "100.00",
+                  "rateReason": "BASELINE_ZERO",
+                  "sourceRows": {
+                    "2026-08": [],
+                    "2026-09": [
+                      "S08"
+                    ]
+                  },
+                  "value": "Japan"
+                }
+              ]
+            },
+            "excludedRows": [
+              {
+                "reason": "CANCELLED",
+                "rowId": "S09",
+                "sourceLine": 10
+              }
+            ],
+            "metric": "RECOGNIZED_NET_SALES_EXCLUDING_TAX",
+            "periods": [
+              "2026-08",
+              "2026-09"
+            ],
+            "requiredRowIds": [
+              "S01",
+              "S02",
+              "S03",
+              "S04",
+              "S05",
+              "S06",
+              "S07",
+              "S08",
+              "S09"
+            ],
+            "sourceDigest": "8e3dfeabb34cdcee26d523e8a94b46e93c5c4338c43f33ce81e2b1f1ce925391",
+            "sourceSnapshot": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "resource_id": "monitoring-fixture",
+              "revision_id": "1"
+            }
+          },
+          "revision": "1",
+          "tool": "summarize_sales"
+        },
+        "observationDigest": "427852b4835a8717079105b1c890b3dc895ca12f2bbb4a1a8f12e4aa080fdadc",
+        "step": 1
+      },
+      {
+        "decision": {
+          "action": "TOOL",
+          "arguments": {
+            "rowIds": [
+              "S01",
+              "S02",
+              "S03",
+              "S04",
+              "S05",
+              "S06",
+              "S07",
+              "S08",
+              "S09"
+            ]
+          },
+          "tool": "inspect_rows"
+        },
+        "observation": {
+          "arguments": {
+            "rowIds": [
+              "S01",
+              "S02",
+              "S03",
+              "S04",
+              "S05",
+              "S06",
+              "S07",
+              "S08",
+              "S09"
+            ]
+          },
+          "digest": "d5def53e38970e637df81a36f78b4cae43fdb410daeffe070a8b00f02d3d613e",
+          "kind": "TOOL_RESULT",
+          "output": {
+            "adapterDigest": "1e148a5a305d42aafc669f374932a46b6f1b3bd28726d0f53b75a04506b8f871",
+            "rows": [
+              {
+                "sourceLine": 2,
+                "values": {
+                  "channel": "Online",
+                  "cost": "360",
+                  "currency": "CNY",
+                  "kind": "SALE",
+                  "netSales": "600",
+                  "period": "2026-08",
+                  "product": "A",
+                  "region": "North",
+                  "rowId": "S01",
+                  "status": "POSTED"
+                }
+              },
+              {
+                "sourceLine": 3,
+                "values": {
+                  "channel": "Direct",
+                  "cost": "240",
+                  "currency": "CNY",
+                  "kind": "SALE",
+                  "netSales": "400",
+                  "period": "2026-08",
+                  "product": "B",
+                  "region": "South",
+                  "rowId": "S02",
+                  "status": "POSTED"
+                }
+              },
+              {
+                "sourceLine": 4,
+                "values": {
+                  "channel": "Online",
+                  "cost": "280",
+                  "currency": "CNY",
+                  "kind": "SALE",
+                  "netSales": "400",
+                  "period": "2026-09",
+                  "product": "A",
+                  "region": "North",
+                  "rowId": "S03",
+                  "status": "POSTED"
+                }
+              },
+              {
+                "sourceLine": 5,
+                "values": {
+                  "channel": "Direct",
+                  "cost": "310",
+                  "currency": "CNY",
+                  "kind": "SALE",
+                  "netSales": "450",
+                  "period": "2026-09",
+                  "product": "B",
+                  "region": "South",
+                  "rowId": "S04",
+                  "status": "POSTED"
+                }
+              },
+              {
+                "sourceLine": 6,
+                "values": {
+                  "channel": "Direct",
+                  "cost": "-30",
+                  "currency": "CNY",
+                  "kind": "RETURN",
+                  "netSales": "-50",
+                  "period": "2026-09",
+                  "product": "B",
+                  "region": "South",
+                  "rowId": "S05",
+                  "status": "POSTED"
+                }
+              },
+              {
+                "sourceLine": 7,
+                "values": {
+                  "channel": "Partner",
+                  "cost": "60",
+                  "currency": "EUR",
+                  "kind": "SALE",
+                  "netSales": "100",
+                  "period": "2026-08",
+                  "product": "C",
+                  "region": "Europe",
+                  "rowId": "S06",
+                  "status": "POSTED"
+                }
+              },
+              {
+                "sourceLine": 8,
+                "values": {
+                  "channel": "Partner",
+                  "cost": "78",
+                  "currency": "EUR",
+                  "kind": "SALE",
+                  "netSales": "120",
+                  "period": "2026-09",
+                  "product": "C",
+                  "region": "Europe",
+                  "rowId": "S07",
+                  "status": "POSTED"
+                }
+              },
+              {
+                "sourceLine": 9,
+                "values": {
+                  "channel": "Partner",
+                  "cost": "60",
+                  "currency": "JPY",
+                  "kind": "SALE",
+                  "netSales": "100",
+                  "period": "2026-09",
+                  "product": "D",
+                  "region": "Japan",
+                  "rowId": "S08",
+                  "status": "POSTED"
+                }
+              },
+              {
+                "sourceLine": 10,
+                "values": {
+                  "channel": "Online",
+                  "cost": "100",
+                  "currency": "CNY",
+                  "kind": "SALE",
+                  "netSales": "9999",
+                  "period": "2026-09",
+                  "product": "A",
+                  "region": "North",
+                  "rowId": "S09",
+                  "status": "CANCELLED"
+                }
+              }
+            ],
+            "sourceDigest": "8e3dfeabb34cdcee26d523e8a94b46e93c5c4338c43f33ce81e2b1f1ce925391",
+            "sourceSnapshot": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "resource_id": "monitoring-fixture",
+              "revision_id": "1"
+            }
+          },
+          "revision": "1",
+          "tool": "inspect_rows"
+        },
+        "observationDigest": "96800257362c2bd131b75de484ee1e95c3d3981d02b9f38a05d2277f023776f3",
+        "step": 2
+      },
+      {
+        "decision": {
+          "action": "TOOL",
+          "arguments": {},
+          "tool": "build_report"
+        },
+        "observation": {
+          "arguments": {},
+          "digest": "8704306f21b9f26b60d3e5bbfea1217490cdda55dcbaab125946d14a803cd430",
+          "kind": "TOOL_RESULT",
+          "output": {
+            "adapterDigest": "1e148a5a305d42aafc669f374932a46b6f1b3bd28726d0f53b75a04506b8f871",
+            "businessConclusion": "UNDETERMINED",
+            "currencyComparisons": [
+              {
+                "currency": "CNY",
+                "grossProfit": {
+                  "baseline": "400.00",
+                  "changeRate": "-0.4",
+                  "current": "240.00",
+                  "delta": "-160.00",
+                  "rateReason": null
+                },
+                "netSales": {
+                  "baseline": "1000.00",
+                  "changeRate": "-0.2",
+                  "current": "800.00",
+                  "delta": "-200.00",
+                  "rateReason": null
+                },
+                "sourceRows": {
+                  "2026-08": [
+                    "S01",
+                    "S02"
+                  ],
+                  "2026-09": [
+                    "S03",
+                    "S04",
+                    "S05"
+                  ]
+                }
+              },
+              {
+                "currency": "EUR",
+                "grossProfit": {
+                  "baseline": "40.00",
+                  "changeRate": "0.05",
+                  "current": "42.00",
+                  "delta": "2.00",
+                  "rateReason": null
+                },
+                "netSales": {
+                  "baseline": "100.00",
+                  "changeRate": "0.2",
+                  "current": "120.00",
+                  "delta": "20.00",
+                  "rateReason": null
+                },
+                "sourceRows": {
+                  "2026-08": [
+                    "S06"
+                  ],
+                  "2026-09": [
+                    "S07"
+                  ]
+                }
+              },
+              {
+                "currency": "JPY",
+                "grossProfit": {
+                  "baseline": "0.00",
+                  "changeRate": null,
+                  "current": "40.00",
+                  "delta": "40.00",
+                  "rateReason": "BASELINE_ZERO"
+                },
+                "netSales": {
+                  "baseline": "0.00",
+                  "changeRate": null,
+                  "current": "100.00",
+                  "delta": "100.00",
+                  "rateReason": "BASELINE_ZERO"
+                },
+                "sourceRows": {
+                  "2026-08": [],
+                  "2026-09": [
+                    "S08"
+                  ]
+                }
+              }
+            ],
+            "dimensions": {
+              "channel": [
+                {
+                  "baseline": "600.00",
+                  "changeRate": "-0.3333333333333333333333333333",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "-200.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S01"
+                    ],
+                    "2026-09": [
+                      "S03"
+                    ]
+                  },
+                  "value": "Online"
+                },
+                {
+                  "baseline": "400.00",
+                  "changeRate": "0",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "0.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S02"
+                    ],
+                    "2026-09": [
+                      "S04",
+                      "S05"
+                    ]
+                  },
+                  "value": "Direct"
+                },
+                {
+                  "baseline": "100.00",
+                  "changeRate": "0.2",
+                  "currency": "EUR",
+                  "current": "120.00",
+                  "delta": "20.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S06"
+                    ],
+                    "2026-09": [
+                      "S07"
+                    ]
+                  },
+                  "value": "Partner"
+                },
+                {
+                  "baseline": "0.00",
+                  "changeRate": null,
+                  "currency": "JPY",
+                  "current": "100.00",
+                  "delta": "100.00",
+                  "rateReason": "BASELINE_ZERO",
+                  "sourceRows": {
+                    "2026-08": [],
+                    "2026-09": [
+                      "S08"
+                    ]
+                  },
+                  "value": "Partner"
+                }
+              ],
+              "product": [
+                {
+                  "baseline": "600.00",
+                  "changeRate": "-0.3333333333333333333333333333",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "-200.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S01"
+                    ],
+                    "2026-09": [
+                      "S03"
+                    ]
+                  },
+                  "value": "A"
+                },
+                {
+                  "baseline": "400.00",
+                  "changeRate": "0",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "0.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S02"
+                    ],
+                    "2026-09": [
+                      "S04",
+                      "S05"
+                    ]
+                  },
+                  "value": "B"
+                },
+                {
+                  "baseline": "100.00",
+                  "changeRate": "0.2",
+                  "currency": "EUR",
+                  "current": "120.00",
+                  "delta": "20.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S06"
+                    ],
+                    "2026-09": [
+                      "S07"
+                    ]
+                  },
+                  "value": "C"
+                },
+                {
+                  "baseline": "0.00",
+                  "changeRate": null,
+                  "currency": "JPY",
+                  "current": "100.00",
+                  "delta": "100.00",
+                  "rateReason": "BASELINE_ZERO",
+                  "sourceRows": {
+                    "2026-08": [],
+                    "2026-09": [
+                      "S08"
+                    ]
+                  },
+                  "value": "D"
+                }
+              ],
+              "region": [
+                {
+                  "baseline": "600.00",
+                  "changeRate": "-0.3333333333333333333333333333",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "-200.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S01"
+                    ],
+                    "2026-09": [
+                      "S03"
+                    ]
+                  },
+                  "value": "North"
+                },
+                {
+                  "baseline": "400.00",
+                  "changeRate": "0",
+                  "currency": "CNY",
+                  "current": "400.00",
+                  "delta": "0.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S02"
+                    ],
+                    "2026-09": [
+                      "S04",
+                      "S05"
+                    ]
+                  },
+                  "value": "South"
+                },
+                {
+                  "baseline": "100.00",
+                  "changeRate": "0.2",
+                  "currency": "EUR",
+                  "current": "120.00",
+                  "delta": "20.00",
+                  "rateReason": null,
+                  "sourceRows": {
+                    "2026-08": [
+                      "S06"
+                    ],
+                    "2026-09": [
+                      "S07"
+                    ]
+                  },
+                  "value": "Europe"
+                },
+                {
+                  "baseline": "0.00",
+                  "changeRate": null,
+                  "currency": "JPY",
+                  "current": "100.00",
+                  "delta": "100.00",
+                  "rateReason": "BASELINE_ZERO",
+                  "sourceRows": {
+                    "2026-08": [],
+                    "2026-09": [
+                      "S08"
+                    ]
+                  },
+                  "value": "Japan"
+                }
+              ]
+            },
+            "excludedRows": [
+              {
+                "reason": "CANCELLED",
+                "rowId": "S09",
+                "sourceLine": 10
+              }
+            ],
+            "limitations": [
+              "SYNTHETIC_ONLY",
+              "NO_CROSS_CURRENCY_SUM",
+              "OBSERVATIONAL_NOT_CAUSAL",
+              "NO_SALES_IMPROVEMENT_PROVEN"
+            ],
+            "metric": "RECOGNIZED_NET_SALES_EXCLUDING_TAX",
+            "operation": "RENDER_REPORT",
+            "periods": [
+              "2026-08",
+              "2026-09"
+            ],
+            "reportDigest": "8f9b28c31026284eb97a567a427b6895495554ef6336e0bd0de1807c1f4d2292",
+            "requiredRowIds": [
+              "S01",
+              "S02",
+              "S03",
+              "S04",
+              "S05",
+              "S06",
+              "S07",
+              "S08",
+              "S09"
+            ],
+            "schemaVersion": "sales-diagnostic-output.v1",
+            "source": {
+              "metric": "RECOGNIZED_NET_SALES_EXCLUDING_TAX",
+              "periods": [
+                "2026-08",
+                "2026-09"
+              ],
+              "provenance": "MANUALLY_CONSTRUCTED_SYNTHETIC_NOT_ENTERPRISE_DATA",
+              "schemaVersion": "sales-diagnostic-source.v1",
+              "snapshot": {
+                "columnMapping": {
+                  "channel": "channel",
+                  "cost": "cost",
+                  "currency": "currency",
+                  "kind": "kind",
+                  "netSales": "netSales",
+                  "period": "period",
+                  "product": "product",
+                  "region": "region",
+                  "rowId": "rowId",
+                  "status": "status"
+                },
+                "format": "CSV_UTF8",
+                "rows": [
+                  {
+                    "sourceLine": 2,
+                    "values": {
+                      "channel": "Online",
+                      "cost": "360",
+                      "currency": "CNY",
+                      "kind": "SALE",
+                      "netSales": "600",
+                      "period": "2026-08",
+                      "product": "A",
+                      "region": "North",
+                      "rowId": "S01",
+                      "status": "POSTED"
+                    }
+                  },
+                  {
+                    "sourceLine": 3,
+                    "values": {
+                      "channel": "Direct",
+                      "cost": "240",
+                      "currency": "CNY",
+                      "kind": "SALE",
+                      "netSales": "400",
+                      "period": "2026-08",
+                      "product": "B",
+                      "region": "South",
+                      "rowId": "S02",
+                      "status": "POSTED"
+                    }
+                  },
+                  {
+                    "sourceLine": 4,
+                    "values": {
+                      "channel": "Online",
+                      "cost": "280",
+                      "currency": "CNY",
+                      "kind": "SALE",
+                      "netSales": "400",
+                      "period": "2026-09",
+                      "product": "A",
+                      "region": "North",
+                      "rowId": "S03",
+                      "status": "POSTED"
+                    }
+                  },
+                  {
+                    "sourceLine": 5,
+                    "values": {
+                      "channel": "Direct",
+                      "cost": "310",
+                      "currency": "CNY",
+                      "kind": "SALE",
+                      "netSales": "450",
+                      "period": "2026-09",
+                      "product": "B",
+                      "region": "South",
+                      "rowId": "S04",
+                      "status": "POSTED"
+                    }
+                  },
+                  {
+                    "sourceLine": 6,
+                    "values": {
+                      "channel": "Direct",
+                      "cost": "-30",
+                      "currency": "CNY",
+                      "kind": "RETURN",
+                      "netSales": "-50",
+                      "period": "2026-09",
+                      "product": "B",
+                      "region": "South",
+                      "rowId": "S05",
+                      "status": "POSTED"
+                    }
+                  },
+                  {
+                    "sourceLine": 7,
+                    "values": {
+                      "channel": "Partner",
+                      "cost": "60",
+                      "currency": "EUR",
+                      "kind": "SALE",
+                      "netSales": "100",
+                      "period": "2026-08",
+                      "product": "C",
+                      "region": "Europe",
+                      "rowId": "S06",
+                      "status": "POSTED"
+                    }
+                  },
+                  {
+                    "sourceLine": 8,
+                    "values": {
+                      "channel": "Partner",
+                      "cost": "78",
+                      "currency": "EUR",
+                      "kind": "SALE",
+                      "netSales": "120",
+                      "period": "2026-09",
+                      "product": "C",
+                      "region": "Europe",
+                      "rowId": "S07",
+                      "status": "POSTED"
+                    }
+                  },
+                  {
+                    "sourceLine": 9,
+                    "values": {
+                      "channel": "Partner",
+                      "cost": "60",
+                      "currency": "JPY",
+                      "kind": "SALE",
+                      "netSales": "100",
+                      "period": "2026-09",
+                      "product": "D",
+                      "region": "Japan",
+                      "rowId": "S08",
+                      "status": "POSTED"
+                    }
+                  },
+                  {
+                    "sourceLine": 10,
+                    "values": {
+                      "channel": "Online",
+                      "cost": "100",
+                      "currency": "CNY",
+                      "kind": "SALE",
+                      "netSales": "9999",
+                      "period": "2026-09",
+                      "product": "A",
+                      "region": "North",
+                      "rowId": "S09",
+                      "status": "CANCELLED"
+                    }
+                  }
+                ],
+                "schemaVersion": "tabular-snapshot.v1",
+                "snapshotDigest": "4c2cac92af4cfae146f03734c0b30e264a19ec2cf40ccca92aee609616948d42",
+                "sourceBytesSha256": "c42df522496e66fadbf95f816849134f790c785e3b18a6655e141941d67906d6",
+                "sourceId": "synthetic-sales-v1"
+              },
+              "synthetic": true
+            },
+            "sourceDigest": "8e3dfeabb34cdcee26d523e8a94b46e93c5c4338c43f33ce81e2b1f1ce925391",
+            "sourceSnapshot": {
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "resource_id": "monitoring-fixture",
+              "revision_id": "1"
+            },
+            "synthetic": true,
+            "title": "地区销售观察 · 固定合成快照"
+          },
+          "revision": "1",
+          "tool": "build_report"
+        },
+        "observationDigest": "e64ad39d35783f8e2fc5d21d45ead973c1440448c41bd90e100142458ab130f8",
+        "step": 3
+      },
+      {
+        "decision": {
+          "action": "FINISH",
+          "answer": {
+            "businessAcceptance": false,
+            "inspectedRowIds": [
+              "S01",
+              "S02",
+              "S03",
+              "S04",
+              "S05",
+              "S06",
+              "S07",
+              "S08",
+              "S09"
+            ],
+            "reportDigest": "8f9b28c31026284eb97a567a427b6895495554ef6336e0bd0de1807c1f4d2292"
+          }
+        },
+        "observationDigest": "30ec6aa274c22e5fb2900df49a1723d0300c64a5dd80b293dbe87504215140ba",
+        "step": 4,
+        "verification": {
+          "businessAcceptance": false,
+          "checks": {
+            "claim_boundary": "SATISFIED",
+            "contributions": "SATISFIED",
+            "exceptions": "SATISFIED",
+            "source": "SATISFIED",
+            "totals": "SATISFIED"
+          },
+          "passed": true
+        }
+      }
+    ]
+  },
+  "nativeReport": {
+    "adapterDigest": "1e148a5a305d42aafc669f374932a46b6f1b3bd28726d0f53b75a04506b8f871",
+    "businessConclusion": "UNDETERMINED",
+    "currencyComparisons": [
+      {
+        "currency": "CNY",
+        "grossProfit": {
+          "baseline": "400.00",
+          "changeRate": "-0.4",
+          "current": "240.00",
+          "delta": "-160.00",
+          "rateReason": null
+        },
+        "netSales": {
+          "baseline": "1000.00",
+          "changeRate": "-0.2",
+          "current": "800.00",
+          "delta": "-200.00",
+          "rateReason": null
+        },
+        "sourceRows": {
+          "2026-08": [
+            "S01",
+            "S02"
+          ],
+          "2026-09": [
+            "S03",
+            "S04",
+            "S05"
+          ]
+        }
+      },
+      {
+        "currency": "EUR",
+        "grossProfit": {
+          "baseline": "40.00",
+          "changeRate": "0.05",
+          "current": "42.00",
+          "delta": "2.00",
+          "rateReason": null
+        },
+        "netSales": {
+          "baseline": "100.00",
+          "changeRate": "0.2",
+          "current": "120.00",
+          "delta": "20.00",
+          "rateReason": null
+        },
+        "sourceRows": {
+          "2026-08": [
+            "S06"
+          ],
+          "2026-09": [
+            "S07"
+          ]
+        }
+      },
+      {
+        "currency": "JPY",
+        "grossProfit": {
+          "baseline": "0.00",
+          "changeRate": null,
+          "current": "40.00",
+          "delta": "40.00",
+          "rateReason": "BASELINE_ZERO"
+        },
+        "netSales": {
+          "baseline": "0.00",
+          "changeRate": null,
+          "current": "100.00",
+          "delta": "100.00",
+          "rateReason": "BASELINE_ZERO"
+        },
+        "sourceRows": {
+          "2026-08": [],
+          "2026-09": [
+            "S08"
+          ]
+        }
+      }
+    ],
+    "dimensions": {
+      "channel": [
+        {
+          "baseline": "600.00",
+          "changeRate": "-0.3333333333333333333333333333",
+          "currency": "CNY",
+          "current": "400.00",
+          "delta": "-200.00",
+          "rateReason": null,
+          "sourceRows": {
+            "2026-08": [
+              "S01"
+            ],
+            "2026-09": [
+              "S03"
+            ]
+          },
+          "value": "Online"
+        },
+        {
+          "baseline": "400.00",
+          "changeRate": "0",
+          "currency": "CNY",
+          "current": "400.00",
+          "delta": "0.00",
+          "rateReason": null,
+          "sourceRows": {
+            "2026-08": [
+              "S02"
+            ],
+            "2026-09": [
+              "S04",
+              "S05"
+            ]
+          },
+          "value": "Direct"
+        },
+        {
+          "baseline": "100.00",
+          "changeRate": "0.2",
+          "currency": "EUR",
+          "current": "120.00",
+          "delta": "20.00",
+          "rateReason": null,
+          "sourceRows": {
+            "2026-08": [
+              "S06"
+            ],
+            "2026-09": [
+              "S07"
+            ]
+          },
+          "value": "Partner"
+        },
+        {
+          "baseline": "0.00",
+          "changeRate": null,
+          "currency": "JPY",
+          "current": "100.00",
+          "delta": "100.00",
+          "rateReason": "BASELINE_ZERO",
+          "sourceRows": {
+            "2026-08": [],
+            "2026-09": [
+              "S08"
+            ]
+          },
+          "value": "Partner"
+        }
+      ],
+      "product": [
+        {
+          "baseline": "600.00",
+          "changeRate": "-0.3333333333333333333333333333",
+          "currency": "CNY",
+          "current": "400.00",
+          "delta": "-200.00",
+          "rateReason": null,
+          "sourceRows": {
+            "2026-08": [
+              "S01"
+            ],
+            "2026-09": [
+              "S03"
+            ]
+          },
+          "value": "A"
+        },
+        {
+          "baseline": "400.00",
+          "changeRate": "0",
+          "currency": "CNY",
+          "current": "400.00",
+          "delta": "0.00",
+          "rateReason": null,
+          "sourceRows": {
+            "2026-08": [
+              "S02"
+            ],
+            "2026-09": [
+              "S04",
+              "S05"
+            ]
+          },
+          "value": "B"
+        },
+        {
+          "baseline": "100.00",
+          "changeRate": "0.2",
+          "currency": "EUR",
+          "current": "120.00",
+          "delta": "20.00",
+          "rateReason": null,
+          "sourceRows": {
+            "2026-08": [
+              "S06"
+            ],
+            "2026-09": [
+              "S07"
+            ]
+          },
+          "value": "C"
+        },
+        {
+          "baseline": "0.00",
+          "changeRate": null,
+          "currency": "JPY",
+          "current": "100.00",
+          "delta": "100.00",
+          "rateReason": "BASELINE_ZERO",
+          "sourceRows": {
+            "2026-08": [],
+            "2026-09": [
+              "S08"
+            ]
+          },
+          "value": "D"
+        }
+      ],
+      "region": [
+        {
+          "baseline": "600.00",
+          "changeRate": "-0.3333333333333333333333333333",
+          "currency": "CNY",
+          "current": "400.00",
+          "delta": "-200.00",
+          "rateReason": null,
+          "sourceRows": {
+            "2026-08": [
+              "S01"
+            ],
+            "2026-09": [
+              "S03"
+            ]
+          },
+          "value": "North"
+        },
+        {
+          "baseline": "400.00",
+          "changeRate": "0",
+          "currency": "CNY",
+          "current": "400.00",
+          "delta": "0.00",
+          "rateReason": null,
+          "sourceRows": {
+            "2026-08": [
+              "S02"
+            ],
+            "2026-09": [
+              "S04",
+              "S05"
+            ]
+          },
+          "value": "South"
+        },
+        {
+          "baseline": "100.00",
+          "changeRate": "0.2",
+          "currency": "EUR",
+          "current": "120.00",
+          "delta": "20.00",
+          "rateReason": null,
+          "sourceRows": {
+            "2026-08": [
+              "S06"
+            ],
+            "2026-09": [
+              "S07"
+            ]
+          },
+          "value": "Europe"
+        },
+        {
+          "baseline": "0.00",
+          "changeRate": null,
+          "currency": "JPY",
+          "current": "100.00",
+          "delta": "100.00",
+          "rateReason": "BASELINE_ZERO",
+          "sourceRows": {
+            "2026-08": [],
+            "2026-09": [
+              "S08"
+            ]
+          },
+          "value": "Japan"
+        }
+      ]
+    },
+    "excludedRows": [
+      {
+        "reason": "CANCELLED",
+        "rowId": "S09",
+        "sourceLine": 10
+      }
+    ],
+    "limitations": [
+      "SYNTHETIC_ONLY",
+      "NO_CROSS_CURRENCY_SUM",
+      "OBSERVATIONAL_NOT_CAUSAL",
+      "NO_SALES_IMPROVEMENT_PROVEN"
+    ],
+    "metric": "RECOGNIZED_NET_SALES_EXCLUDING_TAX",
+    "operation": "RENDER_REPORT",
+    "periods": [
+      "2026-08",
+      "2026-09"
+    ],
+    "reportDigest": "8f9b28c31026284eb97a567a427b6895495554ef6336e0bd0de1807c1f4d2292",
+    "requiredRowIds": [
+      "S01",
+      "S02",
+      "S03",
+      "S04",
+      "S05",
+      "S06",
+      "S07",
+      "S08",
+      "S09"
+    ],
+    "schemaVersion": "sales-diagnostic-output.v1",
+    "source": {
+      "metric": "RECOGNIZED_NET_SALES_EXCLUDING_TAX",
+      "periods": [
+        "2026-08",
+        "2026-09"
+      ],
+      "provenance": "MANUALLY_CONSTRUCTED_SYNTHETIC_NOT_ENTERPRISE_DATA",
+      "schemaVersion": "sales-diagnostic-source.v1",
+      "snapshot": {
+        "columnMapping": {
+          "channel": "channel",
+          "cost": "cost",
+          "currency": "currency",
+          "kind": "kind",
+          "netSales": "netSales",
+          "period": "period",
+          "product": "product",
+          "region": "region",
+          "rowId": "rowId",
+          "status": "status"
+        },
+        "format": "CSV_UTF8",
+        "rows": [
+          {
+            "sourceLine": 2,
+            "values": {
+              "channel": "Online",
+              "cost": "360",
+              "currency": "CNY",
+              "kind": "SALE",
+              "netSales": "600",
+              "period": "2026-08",
+              "product": "A",
+              "region": "North",
+              "rowId": "S01",
+              "status": "POSTED"
+            }
+          },
+          {
+            "sourceLine": 3,
+            "values": {
+              "channel": "Direct",
+              "cost": "240",
+              "currency": "CNY",
+              "kind": "SALE",
+              "netSales": "400",
+              "period": "2026-08",
+              "product": "B",
+              "region": "South",
+              "rowId": "S02",
+              "status": "POSTED"
+            }
+          },
+          {
+            "sourceLine": 4,
+            "values": {
+              "channel": "Online",
+              "cost": "280",
+              "currency": "CNY",
+              "kind": "SALE",
+              "netSales": "400",
+              "period": "2026-09",
+              "product": "A",
+              "region": "North",
+              "rowId": "S03",
+              "status": "POSTED"
+            }
+          },
+          {
+            "sourceLine": 5,
+            "values": {
+              "channel": "Direct",
+              "cost": "310",
+              "currency": "CNY",
+              "kind": "SALE",
+              "netSales": "450",
+              "period": "2026-09",
+              "product": "B",
+              "region": "South",
+              "rowId": "S04",
+              "status": "POSTED"
+            }
+          },
+          {
+            "sourceLine": 6,
+            "values": {
+              "channel": "Direct",
+              "cost": "-30",
+              "currency": "CNY",
+              "kind": "RETURN",
+              "netSales": "-50",
+              "period": "2026-09",
+              "product": "B",
+              "region": "South",
+              "rowId": "S05",
+              "status": "POSTED"
+            }
+          },
+          {
+            "sourceLine": 7,
+            "values": {
+              "channel": "Partner",
+              "cost": "60",
+              "currency": "EUR",
+              "kind": "SALE",
+              "netSales": "100",
+              "period": "2026-08",
+              "product": "C",
+              "region": "Europe",
+              "rowId": "S06",
+              "status": "POSTED"
+            }
+          },
+          {
+            "sourceLine": 8,
+            "values": {
+              "channel": "Partner",
+              "cost": "78",
+              "currency": "EUR",
+              "kind": "SALE",
+              "netSales": "120",
+              "period": "2026-09",
+              "product": "C",
+              "region": "Europe",
+              "rowId": "S07",
+              "status": "POSTED"
+            }
+          },
+          {
+            "sourceLine": 9,
+            "values": {
+              "channel": "Partner",
+              "cost": "60",
+              "currency": "JPY",
+              "kind": "SALE",
+              "netSales": "100",
+              "period": "2026-09",
+              "product": "D",
+              "region": "Japan",
+              "rowId": "S08",
+              "status": "POSTED"
+            }
+          },
+          {
+            "sourceLine": 10,
+            "values": {
+              "channel": "Online",
+              "cost": "100",
+              "currency": "CNY",
+              "kind": "SALE",
+              "netSales": "9999",
+              "period": "2026-09",
+              "product": "A",
+              "region": "North",
+              "rowId": "S09",
+              "status": "CANCELLED"
+            }
+          }
+        ],
+        "schemaVersion": "tabular-snapshot.v1",
+        "snapshotDigest": "4c2cac92af4cfae146f03734c0b30e264a19ec2cf40ccca92aee609616948d42",
+        "sourceBytesSha256": "c42df522496e66fadbf95f816849134f790c785e3b18a6655e141941d67906d6",
+        "sourceId": "synthetic-sales-v1"
+      },
+      "synthetic": true
+    },
+    "sourceDigest": "8e3dfeabb34cdcee26d523e8a94b46e93c5c4338c43f33ce81e2b1f1ce925391",
+    "sourceSnapshot": {
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resource_id": "monitoring-fixture",
+      "revision_id": "1"
+    },
+    "synthetic": true,
+    "title": "地区销售观察 · 固定合成快照"
+  },
+  "nativeReportVerification": {
+    "schemaVersion": "native-data-report-verification.v1",
+    "adapterDigest": "1e148a5a305d42aafc669f374932a46b6f1b3bd28726d0f53b75a04506b8f871",
+    "sourceSnapshot": {
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resource_id": "monitoring-fixture",
+      "revision_id": "1"
+    },
+    "sourceDigest": "8e3dfeabb34cdcee26d523e8a94b46e93c5c4338c43f33ce81e2b1f1ce925391",
+    "reportDigest": "8f9b28c31026284eb97a567a427b6895495554ef6336e0bd0de1807c1f4d2292",
+    "businessAcceptance": false,
+    "digest": "1bf932ae760e916accd9755820914f635162871f8e89eb3a9fdf62057803322c"
+  }
+}

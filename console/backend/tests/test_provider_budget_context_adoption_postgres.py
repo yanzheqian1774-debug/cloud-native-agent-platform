@@ -21,6 +21,7 @@ from agent_console.model_governance import ModelGovernanceError
 from agent_console.provider_budget_context_adoption import migrate, prepare
 from agent_console.provider_budget_extension import context_limits, deactivate
 from budget_context_adoption_fixture import setup
+from closed_database_backends import await_closed_backends
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
@@ -51,6 +52,7 @@ def isolated_database():
         yield make_conninfo(dedicated or normal, dbname=name)
     finally:
         with psycopg.connect(dedicated or normal, autocommit=True) as admin:
+            await_closed_backends(admin, name, client_backends_only=True)
             clients = admin.execute(
                 "SELECT count(*) FROM pg_stat_activity WHERE datname=%s AND backend_type=%s",
                 (name, "client backend"),

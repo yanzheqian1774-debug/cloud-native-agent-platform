@@ -12,6 +12,7 @@ import pytest
 from agent_console.catalogue_multisource_claim import unresolved
 from agent_console.draft_assistance import AuthorizationState
 from agent_console.draft_assistance_postgres import _record
+from closed_database_backends import await_closed_backends
 from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -44,6 +45,7 @@ def database():
             yield c
     finally:
         with psycopg.connect(URL, autocommit=True) as admin:
+            await_closed_backends(admin, name)
             assert not admin.execute(
                 "SELECT 1 FROM pg_stat_activity WHERE datname=%s", (name,)
             ).fetchone()

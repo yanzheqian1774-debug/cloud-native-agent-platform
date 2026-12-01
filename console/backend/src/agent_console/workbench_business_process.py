@@ -133,13 +133,15 @@ class BusinessProcessTargets:
         )
 
 
-def business_process_operations(repository, cursors, *, employees=None, services=None):
+def business_process_operations(
+    repository, cursors, *, employees=None, services=None, tools=None
+):
     from .workbench_business_process_references import BusinessProcessReferences
     from .workbench_business_process_relations import (
         business_process_relation_operations,
     )
 
-    references = BusinessProcessReferences(employees, services)
+    references = BusinessProcessReferences(employees, services, tools=tools)
     from .workbench_business_process_publication import (
         business_process_publication_operations,
         publication_state,

@@ -5,7 +5,14 @@ export type BusinessArchitecture = {
   groups: {group_id:string; domain_id:string; name:string}[];
 };
 export type FixedBusinessReference={resource_id:string;revision_id:string;digest:string};
+export type ActivityResourceKind='EMPLOYEE'|'SKILL'|'MCP'|'KNOWLEDGE'|'ONTOLOGY'|'TOOL'|'RUNTIME_PROFILE';
+export type ActivityResource={binding_id:string;kind:ActivityResourceKind;reference:FixedBusinessReference;purpose:string};
+export type ActivityStep={step_id:string;name:string;processing_type:'SYSTEM'|'RULE'|'AI'|'HUMAN';summary:string|null;responsible_role:string|null;inputs:string[];outputs:string[];completion_conditions:string[];failure_handling:string|null;failure_handoff_id?:string|null;resource_binding_ids:string[]};
 export type BusinessActivity = {
+  support_mode?:'SYSTEM'|'RULE'|'AI_ASSISTED'|'HUMAN_REVIEW'|null;
+  support_summary?:string|null;
+  resources?:ActivityResource[];
+  steps?:ActivityStep[];
   employee?:FixedBusinessReference|null;
   activity_id:string; name:string; responsible_role:string|null; inputs:string[];
   outputs:string[]; completion_conditions:string[]; human_boundary:string|null;
@@ -17,7 +24,7 @@ export type BusinessProcessContent = {
   activities:BusinessActivity[];
   handoffs:{handoff_id?:string|null;from_activity_id:string;to_activity_id:string;event:'COMPLETED'|'RETURNED'|'NEEDS_INFORMATION';explanation:string;responsible_role:string|null}[];
 };
-export type BusinessReferenceDetails={items:{kind:'knowledge'|'employee';reference:FixedBusinessReference;status:'AVAILABLE'|'UNAVAILABLE';name?:string}[];executionAuthorized:false};
+export type BusinessReferenceDetails={items:{kind:'knowledge'|'employee'|'skill'|'mcp'|'ontology'|'tool'|'runtime';activityId?:string;bindingId?:string;purpose?:string;reference:FixedBusinessReference;status:'AVAILABLE'|'UNAVAILABLE';name?:string}[];executionAuthorized:false};
 export type BusinessProcessRecord<T> = {
   referenceDetails?:BusinessReferenceDetails;
   objectId:string; revisionId:string|null; digest?:string; aggregateVersion:number;

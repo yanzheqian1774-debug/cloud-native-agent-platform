@@ -131,6 +131,140 @@ class CapabilityReferences:
         self.workflows = workflows
         self.tools = tools
 
+    def validate_binding(self, call, scope, binding, *, require_published=False):
+        """Read one declared exact binding; this never grants USE or execution."""
+        principal = OwnerPrincipal(
+            call.context.principal_id,
+            call.context.scope.tenant_id,
+            call.context.scope.security_domain,
+        )
+        ref = binding.reference
+        if binding.kind is BindingKind.EMPLOYEE:
+            call.authority.require(
+                principal,
+                "EMPLOYEE",
+                "READ",
+                f"employee:{ref.resource_id}:{ref.revision_id}",
+            )
+            value = self.employees.read_revision_for_workbench(
+                call.connection,
+                scope,
+                ref.resource_id,
+                ref.revision_id,
+                authorized=True,
+            )
+            name = value["revision"]["role"]
+            actual_digest = value["digest"]
+            if require_published and value["publicationState"] != "PUBLISHED":
+                raise BusinessCapabilityError("CAPABILITY_MEMBER_NOT_PUBLISHED")
+        elif binding.kind is BindingKind.TOOL:
+            if self.tools is None:
+                raise BusinessCapabilityError("CAPABILITY_MEMBER_ADAPTER_UNAVAILABLE")
+            from .tool_definition_authorization import require_tool_grant
+            from .tool_definition_postgres import ToolStorageError
+
+            require_tool_grant(
+                call,
+                ExactGrant("TOOL", "READ", f"{ref.resource_id}:{ref.revision_id}"),
+            )
+            try:
+                value = self.tools.read(
+                    call.connection,
+                    scope,
+                    ref.resource_id,
+                    ref.revision_id,
+                )
+                if (value["toolId"], value["revisionId"]) != (
+                    ref.resource_id,
+                    ref.revision_id,
+                ):
+                    raise BusinessCapabilityError("CAPABILITY_MEMBER_VERSION_MISMATCH")
+                if require_published and not self.tools.was_published(
+                    call.connection,
+                    scope,
+                    ref.resource_id,
+                    ref.revision_id,
+                    ref.digest,
+                ):
+                    raise BusinessCapabilityError("CAPABILITY_MEMBER_NOT_PUBLISHED")
+            except ToolStorageError as exc:
+                raise BusinessCapabilityError(
+                    "CAPABILITY_REFERENCE_UNAVAILABLE"
+                ) from exc
+            name = value["record"]["name"]
+            actual_digest = value["digest"]
+        elif binding.kind is BindingKind.ONTOLOGY:
+            from dataclasses import asdict
+
+            from .ontology_capability_binding import read_reference
+
+            value = read_reference(
+                call,
+                asdict(ref),
+                current=require_published
+                or call.operation in {"SAVE_CAPABILITY_DRAFT", "SAVE_BUSINESS_PROCESS"},
+            )
+            name = value["content"]["name"]
+            actual_digest = value["digest"]
+        else:
+            kind = {
+                BindingKind.SKILL: "skill",
+                BindingKind.MCP: "mcp",
+                BindingKind.KNOWLEDGE: "knowledge",
+                BindingKind.RUNTIME_PROFILE: "runtime",
+            }.get(binding.kind)
+            if kind is None or kind not in self.services:
+                raise BusinessCapabilityError("CAPABILITY_MEMBER_ADAPTER_UNAVAILABLE")
+            grant = target(kind, ref.resource_id, ref.revision_id)
+            call.authority.require(
+                principal, grant.owner, grant.action, grant.exact_resource
+            )
+            if require_published:
+                table, column = TABLES[kind]
+                row = call.connection.execute(
+                    f"SELECT record FROM {table} WHERE namespace=%s "
+                    f"AND security_domain=%s AND {column}=%s FOR SHARE",
+                    (
+                        scope.namespace,
+                        scope.security_domain,
+                        ref.resource_id,
+                    ),
+                ).fetchone()
+                if (
+                    not row
+                    or not row["record"].get("enabled", True)
+                    or row["record"].get("archived", False)
+                ):
+                    raise BusinessCapabilityError("CAPABILITY_MEMBER_UNAVAILABLE")
+            value = self.resources(
+                replace(
+                    call,
+                    operation="READ_PREPARED_RESOURCE",
+                    path={
+                        "kind": kind,
+                        "identity": ref.resource_id,
+                        "revision": ref.revision_id,
+                    },
+                    payload={},
+                    query={},
+                )
+            )
+            name = value["name"]
+            actual_digest = value["revision"]["digest"]
+            if binding.kind is BindingKind.RUNTIME_PROFILE:
+                actual_digest = actual_digest.removeprefix("sha256:")
+            if require_published and value["revision"]["state"] != "PUBLISHED":
+                raise BusinessCapabilityError("CAPABILITY_MEMBER_NOT_PUBLISHED")
+        if actual_digest != ref.digest:
+            raise BusinessCapabilityError("CAPABILITY_MEMBER_VERSION_MISMATCH")
+        return {
+            "kind": binding.kind.value,
+            "resourceId": ref.resource_id,
+            "revisionId": ref.revision_id,
+            "digest": ref.digest,
+            "name": name,
+        }
+
     def validate(self, call, revision, *, require_published=False):
         principal = OwnerPrincipal(
             call.context.principal_id,
@@ -139,139 +273,10 @@ class CapabilityReferences:
         )
         members = []
         for binding in revision.bindings:
-            ref = binding.reference
-            if binding.kind is BindingKind.EMPLOYEE:
-                call.authority.require(
-                    principal,
-                    "EMPLOYEE",
-                    "READ",
-                    f"employee:{ref.resource_id}:{ref.revision_id}",
-                )
-                value = self.employees.read_revision_for_workbench(
-                    call.connection,
-                    revision.scope,
-                    ref.resource_id,
-                    ref.revision_id,
-                    authorized=True,
-                )
-                name = value["revision"]["role"]
-                actual_digest = value["digest"]
-                if require_published and value["publicationState"] != "PUBLISHED":
-                    raise BusinessCapabilityError("CAPABILITY_MEMBER_NOT_PUBLISHED")
-            elif binding.kind is BindingKind.TOOL:
-                if self.tools is None:
-                    raise BusinessCapabilityError(
-                        "CAPABILITY_MEMBER_ADAPTER_UNAVAILABLE"
-                    )
-                from .tool_definition_authorization import require_tool_grant
-                from .tool_definition_postgres import ToolStorageError
-
-                require_tool_grant(
-                    call,
-                    ExactGrant("TOOL", "READ", f"{ref.resource_id}:{ref.revision_id}"),
-                )
-                try:
-                    value = self.tools.read(
-                        call.connection,
-                        revision.scope,
-                        ref.resource_id,
-                        ref.revision_id,
-                    )
-                    if (value["toolId"], value["revisionId"]) != (
-                        ref.resource_id,
-                        ref.revision_id,
-                    ):
-                        raise BusinessCapabilityError(
-                            "CAPABILITY_MEMBER_VERSION_MISMATCH"
-                        )
-                    if require_published and not self.tools.was_published(
-                        call.connection,
-                        revision.scope,
-                        ref.resource_id,
-                        ref.revision_id,
-                        ref.digest,
-                    ):
-                        raise BusinessCapabilityError("CAPABILITY_MEMBER_NOT_PUBLISHED")
-                except ToolStorageError as exc:
-                    raise BusinessCapabilityError(
-                        "CAPABILITY_REFERENCE_UNAVAILABLE"
-                    ) from exc
-                name = value["record"]["name"]
-                actual_digest = value["digest"]
-            elif binding.kind is BindingKind.ONTOLOGY:
-                from dataclasses import asdict
-
-                from .ontology_capability_binding import read_reference
-
-                value = read_reference(
-                    call,
-                    asdict(ref),
-                    current=require_published
-                    or call.operation == "SAVE_CAPABILITY_DRAFT",
-                )
-                name = value["content"]["name"]
-                actual_digest = value["digest"]
-            else:
-                kind = {
-                    BindingKind.SKILL: "skill",
-                    BindingKind.MCP: "mcp",
-                    BindingKind.KNOWLEDGE: "knowledge",
-                    BindingKind.RUNTIME_PROFILE: "runtime",
-                }.get(binding.kind)
-                if kind is None or kind not in self.services:
-                    raise BusinessCapabilityError(
-                        "CAPABILITY_MEMBER_ADAPTER_UNAVAILABLE"
-                    )
-                grant = target(kind, ref.resource_id, ref.revision_id)
-                call.authority.require(
-                    principal, grant.owner, grant.action, grant.exact_resource
-                )
-                if require_published:
-                    table, column = TABLES[kind]
-                    row = call.connection.execute(
-                        f"SELECT record FROM {table} WHERE namespace=%s "
-                        f"AND security_domain=%s AND {column}=%s FOR SHARE",
-                        (
-                            revision.scope.namespace,
-                            revision.scope.security_domain,
-                            ref.resource_id,
-                        ),
-                    ).fetchone()
-                    if (
-                        not row
-                        or not row["record"].get("enabled", True)
-                        or row["record"].get("archived", False)
-                    ):
-                        raise BusinessCapabilityError("CAPABILITY_MEMBER_UNAVAILABLE")
-                value = self.resources(
-                    replace(
-                        call,
-                        operation="READ_PREPARED_RESOURCE",
-                        path={
-                            "kind": kind,
-                            "identity": ref.resource_id,
-                            "revision": ref.revision_id,
-                        },
-                        payload={},
-                        query={},
-                    )
-                )
-                name = value["name"]
-                actual_digest = value["revision"]["digest"]
-                if binding.kind is BindingKind.RUNTIME_PROFILE:
-                    actual_digest = actual_digest.removeprefix("sha256:")
-                if require_published and value["revision"]["state"] != "PUBLISHED":
-                    raise BusinessCapabilityError("CAPABILITY_MEMBER_NOT_PUBLISHED")
-            if actual_digest != ref.digest:
-                raise BusinessCapabilityError("CAPABILITY_MEMBER_VERSION_MISMATCH")
             members.append(
-                {
-                    "kind": binding.kind.value,
-                    "resourceId": ref.resource_id,
-                    "revisionId": ref.revision_id,
-                    "digest": ref.digest,
-                    "name": name,
-                }
+                self.validate_binding(
+                    call, revision.scope, binding, require_published=require_published
+                )
             )
         origin = revision.origin
         if origin.kind is OriginKind.WORKFLOW_REVISION:

@@ -21,6 +21,7 @@ from agent_console.draft_provider_budget_postgres import _digest
 from agent_console.provider_budget_context_adoption import prepare
 from agent_console.provider_budget_extension import context_limits, deactivate
 from budget_context_successor_fixture import setup_successor
+from closed_database_backends import await_closed_backends
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.types.json import Jsonb
@@ -50,6 +51,7 @@ def isolated_database():
         yield make_conninfo(url, dbname=name)
     finally:
         with psycopg.connect(url, autocommit=True) as c:
+            await_closed_backends(c, name, client_backends_only=True)
             assert (
                 c.execute(
                     "SELECT count(*) FROM pg_stat_activity WHERE datname=%s "
