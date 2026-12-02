@@ -97,9 +97,12 @@ def test_bff_stream_requires_current_exact_problem_read(work, setup, mode):
         calls.append("one-dispatch")
         SINK.get()({"invocationId": "isolated-planning", "stage": "CONNECT"})
         signal = CANCEL.get()
-        for _ in range(100):
-            if signal.wait(0.01) or observed.is_set():
-                break
+        # Keep the controlled worker active until the real READ decision reaches
+        # it. The timeout bounds a broken test without racing the database.
+        decision = observed if mode == "exact" else signal
+        assert decision.wait(timeout=10), (
+            "stream READ decision did not reach the worker"
+        )
         cancelled.append(signal.is_set())
         return {"state": "CONTROLLED_OFFLINE_RESULT"}
 

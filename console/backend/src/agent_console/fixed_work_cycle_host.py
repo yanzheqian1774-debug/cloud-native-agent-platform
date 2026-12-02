@@ -144,7 +144,17 @@ class FixedWorkCycleHost:
             call.authority.require(
                 principal, "PLAN", "APPROVE", "plan:v2:" + proposal["proposal_id"]
             )
-            resources = self.continuation.readonly_owner.automation(call)
+            kwargs = {}
+            if (
+                getattr(policy, "schemaVersion", None)
+                == "fixed-work-service-planning.v2"
+            ):
+                from .fixed_work_bound_source import cycle_source_kwargs
+
+                kwargs = cycle_source_kwargs(
+                    registry, event, self.continuation.readonly_owner, context
+                )
+            resources = self.continuation.readonly_owner.automation(call, **kwargs)
         if resources["state"] != "READY":
             return {"stage": "RESOURCES_PENDING", "resources": resources}
         with self.call_scope(context) as call:

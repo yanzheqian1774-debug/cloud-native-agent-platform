@@ -4,7 +4,7 @@ Uses existing context decisions and preparations, never an administrator allowan
 This is call admission only: CRUD, plan and model grants remain independently required.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from psycopg.types.json import Jsonb
 
@@ -92,6 +92,23 @@ class ConversationPlanningAdmission:
             != request.target.problem.resource_id
         ):
             raise AuthorityError("CONTEXT_ADMISSION_SCOPE_DENIED")
+        bound = c.execute(
+            "SELECT 1 FROM authorization_admin.context_call_objects WHERE "
+            "tenant_id=%s AND security_domain=%s AND owner='BUSINESS_PROBLEM' "
+            "AND resource_id=%s",
+            (
+                context.scope.tenant_id,
+                context.scope.security_domain,
+                request.target.problem.resource_id,
+            ),
+        ).fetchone()
+        if (
+            bound is None
+            and getattr(service, "capability_source_reader", None) is not None
+        ):
+            prepared = self._prepare_capability(service, c, context, request, record)
+            if prepared is not None:
+                return prepared
         source, account, now, expires = self.require_source(
             service, c, context, request.target.problem.resource_id
         )
@@ -305,6 +322,8 @@ class ConversationPlanningAdmission:
         return service._projection(c, request_row(c, identity), saved)
 
     def require(self, service, c, context, row):
+        if row["record"].get("capability_source") is not None:
+            return self._require_capability(service, c, context, row)
         source, _, _, _ = self.require_source(
             service,
             c,
@@ -331,6 +350,189 @@ class ConversationPlanningAdmission:
 
         target = row["record"]["target"]
         validated_predecessor(self, service, c, context, source, target, target)
+
+    def _prepare_capability(self, service, c, context, request, record):
+        # The configured ordinary scope and current allowance, never body READ,
+        # authorize this new origin. No old draft/context is manufactured.
+        proof = service.capability_source_reader(context, c, request, ordinary=True)
+        if proof is None:
+            return None
+        account, now, expires = self.experience._require(self.understanding, c, context)
+        expires = min(expires, datetime.fromisoformat(proof["scopeProof"]["expiresAt"]))
+        if now >= expires:
+            raise AuthorityError("CAPABILITY_PREPARATION_SCOPE_REQUIRED")
+        saved_request = record.get("request", request.model_dump(mode="json"))
+        if (
+            saved_request.get("predecessor_invocation_id") is not None
+            or saved_request.get("source_proposal") is not None
+        ):
+            raise AuthorityError("CAPABILITY_PLANNING_INITIAL_ONLY")
+        scope = (context.scope.tenant_id, context.scope.security_domain)
+        key = (*scope, context.principal_id, request.idempotency_key)
+        # Serialize the pending check and insertion across different request keys.
+        lock(
+            c,
+            "capability-planning-problem:"
+            + digest([*scope, request.target.problem.resource_id]),
+        )
+        lock(c, "planning:" + digest(key))
+        previous = c.execute(
+            "SELECT * FROM authorization_admin.planning_call_preparations WHERE "
+            "tenant_id=%s AND security_domain=%s AND subject_id=%s AND request_key=%s",
+            key,
+        ).fetchone()
+        if previous:
+            if previous["input_commitment"] != record["target"]["input_commitment"]:
+                raise AuthorityError("IDEMPOTENCY_PAYLOAD_CONFLICT")
+            row = request_row(c, previous["context_id"])
+            self._require_capability(service, c, context, row)
+            return service._projection(c, row, previous["record"])
+        if c.execute(
+            "SELECT 1 FROM authorization_admin.context_call_requests a LEFT JOIN "
+            "workflow_planning.invocation_results r ON r.namespace=a.tenant_id "
+            "AND r.security_domain=a.security_domain AND "
+            "r.invocation_id=a.first_invocation_id "
+            "WHERE a.tenant_id=%s AND a.security_domain=%s AND a.subject_id=%s "
+            "AND a.record->'capability_source'->'problem'=%s AND "
+            "(r.invocation_id IS NULL OR EXISTS(SELECT 1 FROM "
+            "draft_provider_budget.reservations b "
+            "LEFT JOIN draft_provider_budget.settlements s "
+            "USING(namespace,security_domain,ledger_id,reservation_id) "
+            "WHERE b.namespace=a.tenant_id AND b.security_domain=a.security_domain "
+            "AND b.invocation_id=a.first_invocation_id AND s.reservation_id IS NULL))",
+            (*scope, context.principal_id, Jsonb(proof["problem"])),
+        ).fetchone():
+            raise AuthorityError("CONTEXT_ADMISSION_OUTCOME_UNKNOWN")
+        from .test_subject_experience import subject_context_fields
+
+        fields = subject_context_fields(service, c, context, self.experience)
+        if (
+            fields
+            and fields["authorization_digest"]
+            != self.experience.document.authorizationDigest
+        ):
+            raise AuthorityError("SUBJECT_EXPERIENCE_BASIS_CHANGED")
+        fields = {k: v for k, v in fields.items() if k != "authorization_digest"}
+        identity = "capability-planning:" + digest(key)
+        authorization = self.experience.document.authorizationDigest
+        payload = dict(
+            task_id="F3-CAPABILITY-PLANNING",
+            phase="planning",
+            synthetic_only=True,
+            external_writes=False,
+            context_id=identity,
+            first_invocation_id=record["target"]["invocation_id"],
+            source_context_id=None,
+            configuration=self.configuration,
+            subject_id=context.principal_id,
+            account_id=account["account_id"],
+            account_revision=account["revision"],
+            target=record["target"],
+            experience_policy_digest=self.experience.policy_digest,
+            conversation_id=proof["conversationId"],
+            capability_source=proof,
+            cumulative_call_cap=self.configuration["calls"],
+            total_cost_cap_microusd=self.configuration["cost_microusd"],
+            maximum_new_calls=1,
+            **(
+                {
+                    "budget_allowance_id": self.experience.document.allowanceId,
+                    "authorization_digest": authorization,
+                }
+                if self.experience.document.allowanceId is not None
+                else {}
+            ),
+            **fields,
+        )
+        c.execute(
+            "INSERT INTO authorization_admin.context_call_requests "
+            "(context_id,tenant_id,security_domain,subject_id,account_id,acco"
+            "unt_revision,first_invocation_id,record,digest) "
+            "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (
+                identity,
+                *scope,
+                context.principal_id,
+                account["account_id"],
+                account["revision"],
+                record["target"]["invocation_id"],
+                Jsonb(payload),
+                digest(payload),
+            ),
+        )
+        saved = {**record, "request": saved_request, "bounded_new_calls": 1}
+        c.execute(
+            "INSERT INTO authorization_admin.planning_call_preparations "
+            "VALUES(%s,%s,%s,%s,%s,%s,%s)",
+            (*key, identity, record["target"]["input_commitment"], Jsonb(saved)),
+        )
+        decision = dict(
+            type="F3_CAPABILITY_PLANNING",
+            request=payload,
+            policy_digest=self.experience.policy_digest,
+            ledger_unchanged=True,
+        )
+        grants = service.delegation.grants
+        c.execute(
+            "INSERT INTO authorization_admin.context_call_decisions "
+            "VALUES(%s,%s,1,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (
+                "f3-capability-planning:" + digest(identity),
+                identity,
+                "policy:f3-conversation-experience",
+                context.principal_id,
+                grants.generation.generation,
+                grants.recovery_epoch,
+                "f3:" + identity,
+                digest(decision),
+                Jsonb(decision),
+                now,
+                min(expires, now + timedelta(hours=8)),
+            ),
+        )
+        service.repository._audit(
+            c,
+            event_type="CONTEXT_CALL_ADMISSION",
+            actor_id="policy:f3-conversation-experience",
+            outcome="APPROVED",
+            reason="BOUNDED_CAPABILITY_PLANNING",
+            occurred_at=now,
+            scope=context.scope,
+            subject_id=identity,
+            generation=grants.generation.generation,
+            recovery_epoch=grants.recovery_epoch,
+        )
+        return service._projection(c, request_row(c, identity), saved)
+
+    def _require_capability(self, service, c, context, row):
+        from .plan_suggestion_invocation import PlanningRequest
+
+        self.experience._require(self.understanding, c, context)
+        if (
+            row is None
+            or row["subject_id"] != context.principal_id
+            or row["record"].get("experience_policy_digest")
+            != self.experience.policy_digest
+        ):
+            raise AuthorityError("CONTEXT_ADMISSION_SCOPE_DENIED")
+        saved = c.execute(
+            "SELECT record FROM authorization_admin.planning_call_preparations "
+            "WHERE context_id=%s AND tenant_id=%s AND security_domain=%s AND "
+            "subject_id=%s",
+            (
+                row["context_id"],
+                context.scope.tenant_id,
+                context.scope.security_domain,
+                context.principal_id,
+            ),
+        ).fetchone()
+        if saved is None or saved["record"]["target"] != row["record"]["target"]:
+            raise AuthorityError("CONTEXT_ADMISSION_SCOPE_DENIED")
+        request = PlanningRequest.model_validate(saved["record"]["request"])
+        proof = service.capability_source_reader(context, c, request, ordinary=True)
+        if proof is None or proof != row["record"].get("capability_source"):
+            raise AuthorityError("CAPABILITY_PLANNING_SOURCE_CHANGED")
+        active(c, row, self.configuration)
 
 
 def require_resolved_source(c, source):
@@ -368,6 +570,30 @@ def limits(c, row, budget):
         or policy != {"call_cap": 20, "total_cost_cap_microusd": 1_000_000}
     ):
         raise AuthorityError("CONTEXT_ADMISSION_BUDGET_MISMATCH")
+    if row["record"].get("capability_source") is not None:
+        from datetime import UTC, datetime
+
+        from .owned_business_policy import OwnedBusinessPolicy
+
+        owner = getattr(budget, "owned_business", None)
+        proof = row["record"]["capability_source"]["scopeProof"]
+        if (
+            owner is None
+            or not owner.policy.enabled
+            or OwnedBusinessPolicy.load(owner.path) != owner.policy
+            or owner.policy.digest != proof["policyDigest"]
+            or datetime.now(UTC) >= owner.policy.expiresAt
+            or (row["tenant_id"], row["security_domain"], row["subject_id"])
+            != (
+                owner.policy.tenantId,
+                owner.policy.securityDomain,
+                owner.policy.subjectId,
+            )
+        ):
+            raise AuthorityError("CAPABILITY_PREPARATION_SCOPE_REQUIRED")
+        from .provider_budget_allowance import experience_limits
+
+        return experience_limits(c, row, budget)
     source = request_row(c, row["record"]["source_context_id"])
     if (
         not source

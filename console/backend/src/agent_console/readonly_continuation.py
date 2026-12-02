@@ -113,9 +113,11 @@ class ReadonlyContinuation:
         except (AuthorityError, ValueError):
             return False
 
-    def __call__(self, call):
+    def __call__(self, call, *, fixed_cycle_source=None):
         try:
-            return self.continue_work(call)
+            if fixed_cycle_source is None:
+                return self.continue_work(call)
+            return self.continue_work(call, fixed_cycle_source=fixed_cycle_source)
         except (AuthorityError, WorkbenchOwnerError):
             raise
         except ValueError as exc:
@@ -126,7 +128,7 @@ class ReadonlyContinuation:
                 reason = "READONLY_CONTINUATION_VALIDATION_FAILED"
             raise WorkbenchOwnerError(reason, 409) from exc
 
-    def continue_work(self, call):
+    def continue_work(self, call, *, fixed_cycle_source=None):
         args = (
             call.query
             if call.operation == "READ_READONLY_CONTINUATION"
@@ -196,7 +198,16 @@ class ReadonlyContinuation:
                 raise WorkbenchOwnerError(
                     "CAPABILITY_EXECUTION_ASSOCIATION_MISMATCH", 409
                 )
-            source = approved_source(plan.semantics)
+            fixed_source = None
+            if fixed_cycle_source is not None:
+                from .fixed_work_bound_source import BoundCyclePlanSource
+
+                if type(fixed_cycle_source) is not BoundCyclePlanSource:
+                    raise AuthorityError("FIXED_CYCLE_SOURCE_OWNER_REQUIRED")
+                fixed_source = fixed_cycle_source.resolve(call, plan, self.automation)
+            source = (
+                fixed_source[0] if fixed_source else approved_source(plan.semantics)
+            )
             call.authority.require(
                 principal,
                 "KNOWLEDGE",
@@ -222,6 +233,8 @@ class ReadonlyContinuation:
             if revision is None or revision["digest"] != source.digest:
                 raise WorkbenchOwnerError("READONLY_WORK_SOURCE_MISMATCH", 409)
             digest = source_digest(revision["content"])
+            if fixed_source and digest != fixed_source[1]:
+                raise AuthorityError("FIXED_WORK_BOUND_SOURCE_CHANGED")
             now = self.automation.grants.clock()
             from .development_administrator import for_call
 
@@ -486,7 +499,9 @@ class ReadonlyContinuation:
                 plan_digest=plan.digest,
                 source_snapshot=source,
                 mapping_digest=binding["mappingDigest"],
-                selections={
+                selections=fixed_source[2]
+                if fixed_source
+                else {
                     r.requirement_id: r.selected
                     for r in plan.semantics.requirements
                     if r.selected is not None

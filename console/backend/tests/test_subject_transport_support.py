@@ -1,8 +1,9 @@
 """Actual v6 worker/local TLS per true user turn; no real provider service."""
 
+import json
 from types import SimpleNamespace as NS
 
-from agent_console.catalogue_multisource_wire import INTENT_VERSION
+from agent_console.catalogue_multisource_wire import INTENT_VERSION, prepared_parts
 from agent_console.test_subject_identity import TEST_SUBJECTS
 from agent_console.workbench_bff import PREFIX, SESSION_COOKIE
 from fastapi.testclient import TestClient
@@ -41,6 +42,42 @@ def response_for(bound, message, utterance):
             selectionReason="",
         ),
     )
+
+
+def response_for_request(payload, message, utterance):
+    """The local provider answers the transmitted frame, not an earlier read.
+
+    Discovery may legitimately change between the helper's authorization/read
+    preparation and the cold application's real request. Decoder bindings remain
+    strict; this synthetic provider only sees the same input a real model sees.
+    """
+    format_name = payload["text"]["format"]["name"]
+    if format_name == "catalogue_dialogue_v5":
+        from agent_console.catalogue_dialogue_wire import (
+            prepared_parts as legacy_prepared_parts,
+        )
+
+        _, frame, base = legacy_prepared_parts(json.dumps(payload).encode())
+    else:
+        assert format_name == "catalogue_multisource_v6"
+        _, frame, base = prepared_parts(json.dumps(payload).encode())
+    snapshot = json.loads(base["input"][-1]["content"][0]["text"])
+    bound = NS(
+        frame=frame,
+        dialogue={
+            "dialogueDigest": snapshot["dialogueDigest"],
+            "userMessageDigest": snapshot["dialogueUserMessageDigest"],
+        },
+    )
+    result = response_for(bound, message, utterance)
+    if format_name == "catalogue_dialogue_v5":
+        result.pop("candidateComparisons")
+        result["sourceDecision"]["version"] = (
+            "catalogue-source-intent.v2-business-inference"
+        )
+    response = _completed(result)
+    response["model"] = "gpt-6.1-sol"
+    return response
 
 
 def exercise_three_subject_bff(e, group, app, sessions, tmp):
@@ -149,9 +186,9 @@ def one_turn(client, context, headers, group, chat, version, key, expected_calls
     assert posted.status_code == 200, posted.text
     message = posted.json()["result"]["identity"]
     service = group.registry.for_context(context).current
-    bound = service.catalogue_input.prepare(context, chat, message)
-    _ResponsesHandler.response = _completed(response_for(bound, message, utterance))
-    _ResponsesHandler.response["model"] = "gpt-6.1-sol"
+    _ResponsesHandler.response = lambda payload: response_for_request(
+        payload, message, utterance
+    )
     body = dict(
         idempotencyKey="understand-" + key,
         content=utterance,
@@ -201,7 +238,7 @@ def legacy_v5_then_exact_group_read(client, e, group, app, sessions, reviewer):
         conversation_database_url=e.repo.pool.conninfo,
         route_installers=(install_draft_assistance_routes(leaf.root, leaf.routing),),
     )
-    port = install_dialogue_input(
+    install_dialogue_input(
         legacy_app,
         service=service,
         predecessor=leaf.routing,
@@ -228,14 +265,9 @@ def legacy_v5_then_exact_group_read(client, e, group, app, sessions, reviewer):
         )
         assert message.status_code == 200, message.text
         message = message.json()["result"]["identity"]
-        bound = port.prepare(reviewer.context, chat, message)
-        raw = response_for(bound, message, utterance)
-        raw.pop("candidateComparisons")
-        raw["sourceDecision"]["version"] = (
-            "catalogue-source-intent.v2-business-inference"
+        _ResponsesHandler.response = lambda payload: response_for_request(
+            payload, message, utterance
         )
-        _ResponsesHandler.response = _completed(raw)
-        _ResponsesHandler.response["model"] = "gpt-6.1-sol"
         body = dict(
             idempotencyKey="old-real-v5-key",
             content=utterance,

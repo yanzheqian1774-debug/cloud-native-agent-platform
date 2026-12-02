@@ -138,6 +138,16 @@ class ConversationWorkAuthorization:
         if operation == "CREATE_PROBLEM" and not payload.get("draftInvocationId"):
             return
 
+        workflow = getattr(
+            getattr(self.planning, "capability_source_reader", None), "workflow", None
+        )
+        if operation != "CREATE_PROBLEM" and workflow is not None:
+            with self.repository.connection_scope() as c:
+                if workflow(c, context, operation, payload, path):
+                    # This is source validation only. The business owner still
+                    # requires every original exact criterion/set/transition grant.
+                    return
+
         def resolve(c):
             source, expected = self._scope(c, context, operation, payload, path)
             if set(grants) != expected:

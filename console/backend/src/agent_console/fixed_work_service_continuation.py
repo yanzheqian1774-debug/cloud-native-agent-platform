@@ -110,13 +110,21 @@ class ServiceCycleContinuation:
                 existing is None,
                 "FIXED_WORK_SERVICE_EXISTING_CONTINUATION_REQUIRES_REVIEW",
             )
+            kwargs = {}
+            if policy.schemaVersion == "fixed-work-service-planning.v2":
+                from .fixed_work_bound_source import cycle_source_kwargs
+
+                kwargs = cycle_source_kwargs(
+                    self.registry, event, self.readonly_owner, context
+                )
             result = self.readonly_owner(
                 replace(
                     call,
                     operation="CONTINUE_READONLY_WORK",
                     payload={"version": plan.version},
                     query={},
-                )
+                ),
+                **kwargs,
             )
             receipt = result["receipt"]
             require(

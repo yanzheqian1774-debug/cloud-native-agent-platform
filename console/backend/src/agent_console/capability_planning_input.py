@@ -5,8 +5,10 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .authority_contracts import AuthorityError
 from .capability_conversation_source import verify_work_association
 from .capability_execution_constraints import exclusion_boundaries, verify_current
+from .capability_planning_admission import preparation_scope
 from .plan_suggestion_domain import ExactReference, Identity, ProblemTarget
 from .plan_suggestion_invocation import PlanningRequest
 from .planning_candidates import read_employee_member, require_read
@@ -84,7 +86,20 @@ class CapabilityPlanningInput:
             "KNOWLEDGE",
             source,
         )
-        work = a.work(call.context, target.problem, a.grants.clock())
+        try:
+            work = a.work(
+                call.context,
+                target.problem,
+                a.grants.clock(),
+                connection=call.connection,
+            )
+        except AuthorityError as exc:
+            if exc.reason_code not in {
+                "RESOURCE_POLICY_WORK_SCOPE_DENIED",
+                "OWNED_BUSINESS_BUSINESS_BINDING_REQUIRED",
+            }:
+                raise
+            work, _, _, _, _ = preparation_scope(a, call, resolved, current, content)
         check = validate("knowledge", content, work)
         raw = json.loads(content["documents"][0]["chunks"][0]["content"])
         if raw.get("synthetic") is not True:

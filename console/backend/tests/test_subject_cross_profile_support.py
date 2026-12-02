@@ -2,8 +2,8 @@
 
 from agent_console.workbench_bff import PREFIX, SESSION_COOKIE
 from fastapi.testclient import TestClient
-from test_openai_responses_draft_adapter import _completed, _ResponsesHandler
-from test_subject_transport_support import one_turn, response_for
+from test_openai_responses_draft_adapter import _ResponsesHandler
+from test_subject_transport_support import one_turn, response_for_request
 
 
 def cross_profile_turn(client, e, group, app, sessions, reviewer):
@@ -27,7 +27,7 @@ def cross_profile_turn(client, e, group, app, sessions, reviewer):
         conversation_database_url=e.repo.pool.conninfo,
         route_installers=(install_draft_assistance_routes(leaf.root, leaf.routing),),
     )
-    port = install_dialogue_input(
+    install_dialogue_input(
         legacy_app,
         service=service,
         predecessor=leaf.routing,
@@ -54,14 +54,9 @@ def cross_profile_turn(client, e, group, app, sessions, reviewer):
         )
         assert message.status_code == 200, message.text
         message = message.json()["result"]["identity"]
-        bound = port.prepare(reviewer.context, chat, message)
-        raw = response_for(bound, message, utterance)
-        raw.pop("candidateComparisons")
-        raw["sourceDecision"]["version"] = (
-            "catalogue-source-intent.v2-business-inference"
+        _ResponsesHandler.response = lambda payload: response_for_request(
+            payload, message, utterance
         )
-        _ResponsesHandler.response = _completed(raw)
-        _ResponsesHandler.response["model"] = "gpt-6.1-sol"
         body = dict(
             idempotencyKey="old-real-v5-key",
             content=utterance,

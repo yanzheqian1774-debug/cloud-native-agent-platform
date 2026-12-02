@@ -37,7 +37,7 @@ def setup(monkeypatch):
         authenticate=lambda ctx: None,
         bound_app=lambda call: app,
         capability_contract_reader=lambda *args: resolved,
-        work=lambda *args: "work",
+        work=lambda *args, **kwargs: "work",
         grants=SimpleNamespace(clock=lambda: None),
     )
     monkeypatch.setattr(

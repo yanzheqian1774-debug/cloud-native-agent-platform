@@ -106,3 +106,151 @@ def require_bound_preparation(c, policy, receipt):
         and actual == {(source.resource_id, source.revision_id, source.digest)},
         "FIXED_WORK_BOUND_EXECUTION_SOURCE_CHANGED",
     )
+
+
+class BoundCyclePlanSource:
+    """Internal fixed-cycle port, never an incoming API/body source assertion.
+
+    Every use revalidates the actual saved event/proposal/settlement/current
+    service authority before reading the already-approved fixed-work binding.
+    """
+
+    def __init__(self, registry, event, readonly_owner):
+        self.registry, self.event, self.readonly_owner = registry, event, readonly_owner
+
+    def resolve(self, call, plan, automation):
+        from .fixed_work_service_admission import ServicePlanningRegistry
+        from .planning_source_reference import approved_source, is_source_boundary
+        from .readonly_native_policy import ServiceNativeReadonlyWork
+
+        require(
+            type(self.registry) is ServicePlanningRegistry,
+            "FIXED_CYCLE_SOURCE_OWNER_REQUIRED",
+        )
+        require(
+            self.readonly_owner.automation is automation,
+            "FIXED_CYCLE_SOURCE_OWNER_CHANGED",
+        )
+        policy = self.registry._policy()
+        require(
+            isinstance(policy, BoundServicePlanningPolicy),
+            "FIXED_WORK_CONFIRMED_SOURCE_POLICY_REQUIRED",
+        )
+        self.registry.authorize_confirmed_plan(
+            call.connection, call.context, self.event, plan
+        )
+        bound = read(
+            call.connection,
+            (policy.tenantId, policy.securityDomain),
+            "bindings",
+            policy.work.resource_id,
+            policy.work.revision_id,
+        )
+        require(
+            bound and bound["digest"] == policy.sourceBindingDigest,
+            "FIXED_WORK_BOUND_SOURCE_CHANGED",
+        )
+        selected = bound["record"]["inputSource"]
+        source = ExactReference.model_validate(selected["source"])
+        require(
+            source == policy.resourceSnapshot,
+            "FIXED_CYCLE_SINGLE_SOURCE_SNAPSHOT_REQUIRED",
+        )
+        now = call.connection.execute("SELECT clock_timestamp() AS now").fetchone()[
+            "now"
+        ]
+        work = self.readonly_owner.policy.work(
+            call.context, policy.target.problem, selected["sourceContentDigest"], now
+        )
+        require(
+            isinstance(work, ServiceNativeReadonlyWork) and work.source == source,
+            "FIXED_CYCLE_READONLY_SOURCE_REQUIRED",
+        )
+        # Exact model references remain binding, never overwritten by a policy.
+        if any(is_source_boundary(line) for line in plan.semantics.boundaries):
+            require(
+                approved_source(plan.semantics) == source,
+                "FIXED_CYCLE_PLAN_SOURCE_CHANGED",
+            )
+        selections = fixed_cycle_selections(plan.semantics, work)
+        return source, selected["sourceContentDigest"], selections
+
+
+def fixed_cycle_selections(semantics, work):
+    """Project only the pre-authorized Native tuples onto a compatible graph.
+
+    An optional resource referenced by a task is still a real task dependency.
+    No workflow/MCP or unknown operation is silently replaced with a Native skill.
+    """
+    from .plan_suggestion_domain import FlexiblePlanSemantics
+    from .readonly_native_policy import ServiceNativeReadonlyWork
+
+    require(
+        isinstance(semantics, FlexiblePlanSemantics),
+        "FIXED_CYCLE_PLAN_OPERATION_UNBOUND",
+    )
+    require(
+        isinstance(work, ServiceNativeReadonlyWork),
+        "FIXED_CYCLE_READONLY_SOURCE_REQUIRED",
+    )
+    require(semantics.effect == "READ_ONLY", "FIXED_CYCLE_PLAN_EFFECT_DENIED")
+    operations = set(work.adapter.operations)
+    require(
+        all(getattr(task, "operation", None) in operations for task in semantics.tasks),
+        "FIXED_CYCLE_PLAN_OPERATION_UNBOUND",
+    )
+    exact = {"EMPLOYEE": work.employee, "KNOWLEDGE": work.source, "SKILL": work.skill}
+    used = {r for task in semantics.tasks for r in task.requirement_ids}
+    used.update(task.employee_requirement_id for task in semantics.tasks)
+    selections = {}
+    for item in semantics.requirements:
+        expected = exact.get(item.kind)
+        if expected is None:
+            require(
+                not item.required
+                and item.requirement_id not in used
+                and item.selected is None,
+                "FIXED_CYCLE_PLAN_RESOURCE_UNBOUND",
+            )
+            continue
+        require(
+            item.selected is None or item.selected == expected,
+            "FIXED_CYCLE_PLAN_RESOURCE_CHANGED",
+        )
+        require(
+            item.operation is None or item.operation in operations,
+            "FIXED_CYCLE_PLAN_OPERATION_UNBOUND",
+        )
+        selections[item.requirement_id] = expected
+    return selections
+
+
+def cycle_source_kwargs(registry, event, readonly_owner, context):
+    """Only an actual Native Service leaf selects this new typed seam.
+
+    Existing v1 readonly work keeps the original exact-source branch.
+    Matching leaves still undergo every current check in resolve.
+    """
+    from .readonly_native_policy import (
+        ReadonlyContinuationPolicyV2,
+        ServiceNativeReadonlyWork,
+    )
+
+    configured = readonly_owner.policy
+    if not isinstance(configured, ReadonlyContinuationPolicyV2):
+        return {}
+    policy = registry._policy()
+    native = any(
+        isinstance(work, ServiceNativeReadonlyWork)
+        and (work.namespace, work.securityDomain, work.subject, work.problem)
+        == (
+            context.scope.tenant_id,
+            context.scope.security_domain,
+            context.principal_id,
+            policy.target.problem,
+        )
+        for work in configured.works
+    )
+    if not native:
+        return {}
+    return {"fixed_cycle_source": BoundCyclePlanSource(registry, event, readonly_owner)}

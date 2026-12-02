@@ -61,18 +61,22 @@ class _ResponsesHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers["content-length"]))
+        request = json.loads(body)
         type(self).requests.append(
             {
                 "path": self.path,
                 "authorization": self.headers.get("authorization"),
-                "body": json.loads(body),
+                "body": request,
             }
         )
         if type(self).disconnect:
             self.connection.shutdown(2)
             self.connection.close()
             return
-        payload = json.dumps(type(self).response).encode()
+        response = type(self).response
+        if callable(response):
+            response = response(request)
+        payload = json.dumps(response).encode()
         self.send_response(type(self).status)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(payload)))

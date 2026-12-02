@@ -24,6 +24,7 @@ from .grant_administration_application import GrantDecisionCommand, GrantRequest
 from .plan_suggestion_domain import ConfirmedPlanRevision, ExactReference
 from .plan_suggestion_postgres import PostgresPlanningRepository
 from .planning_source_change import approved_source
+from .resource_automation_policy import source_digest
 from .resource_automation_validation import validate
 from .resource_policy_contract import PolicyReview
 from .resource_policy_lineage import require_supported_lineage
@@ -513,7 +514,7 @@ class ResourceAutomation:
 
         return select_employee(self, call, automatic_coverage=automatic_coverage)
 
-    def __call__(self, call):
+    def __call__(self, call, *, fixed_cycle_source=None):
         app = self.bound_app(call)
         principal = OwnerPrincipal(
             call.context.principal_id,
@@ -543,11 +544,27 @@ class ResourceAutomation:
             )
             owned_resources.require_plan(work, plan)
             owned_resources.require_capability(self, call, work)
+            fixed_source = None
+            if fixed_cycle_source is not None:
+                from .fixed_work_bound_source import BoundCyclePlanSource
+
+                if type(fixed_cycle_source) is not BoundCyclePlanSource:
+                    raise AuthorityError("FIXED_CYCLE_SOURCE_OWNER_REQUIRED")
+                fixed_source = fixed_cycle_source.resolve(call, plan, self)
             digest = canonical_digest(
                 owned_resources.digest_basis(
                     [identity, version, confirmed["digest"], self.policy.digest], work
                 )
             )
+            if fixed_source:
+                digest = canonical_digest(
+                    [
+                        digest,
+                        fixed_source[0].model_dump(mode="json"),
+                        fixed_source[1],
+                        fixed_cycle_source.readonly_owner.policy.digest,
+                    ]
+                )
             c.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                 (
@@ -608,7 +625,14 @@ class ResourceAutomation:
             base_proof = self.decide(call, base, key + ":business", work, issuer)
             self.proof_grants(call, base)
             app.validate_target(principal, target, c)
-            refs, employee = self.derive(call, plan, key, work, issuer)
+            refs, employee = self.derive(
+                call,
+                plan,
+                key,
+                work,
+                issuer,
+                **({"fixed_selections": fixed_source[2]} if fixed_source else {}),
+            )
             if len(refs) > self.policy.maxResources:
                 raise WorkbenchOwnerError("RESOURCE_PREPARATION_BATCH_LIMIT", 422)
             try:
@@ -622,7 +646,9 @@ class ResourceAutomation:
                 }
                 if isinstance(exc, KeyboardInterrupt):
                     raise
-            source_ref = approved_source(plan.semantics)
+            source_ref = (
+                fixed_source[0] if fixed_source else approved_source(plan.semantics)
+            )
             source_failure = None
             try:
                 source_read = [
@@ -656,6 +682,11 @@ class ResourceAutomation:
                     or source_revision["digest"] != source_ref.digest
                 ):
                     raise AuthorityError("RESOURCE_SOURCE_EXACT_VERSION_REQUIRED")
+                if (
+                    fixed_source
+                    and source_digest(source_revision["content"]) != fixed_source[1]
+                ):
+                    raise AuthorityError("FIXED_WORK_BOUND_SOURCE_CHANGED")
                 source_check = validate("knowledge", source_revision["content"], work)
                 expected_source_schema = source_check["sourceSchema"]
             except AuthorityError as exc:
@@ -803,6 +834,14 @@ class ResourceAutomation:
                 if state == "READY"
                 else "RESOLVE_REPORTED_GAPS",
             }
+            if fixed_source:
+                record["fixedCycleSource"] = {
+                    "source": fixed_source[0].model_dump(mode="json"),
+                    "sourceContentDigest": fixed_source[1],
+                    "selections": {
+                        k: v.model_dump(mode="json") for k, v in fixed_source[2].items()
+                    },
+                }
             if owned_resources.evidence(work):
                 record["ownedBusiness"] = owned_resources.evidence(work)
             c.execute(
@@ -823,20 +862,40 @@ class ResourceAutomation:
             )
             return record
 
-    def derive(self, call, plan, key, work, issuer, *, selection_predecessor=None):
+    def derive(
+        self,
+        call,
+        plan,
+        key,
+        work,
+        issuer,
+        *,
+        selection_predecessor=None,
+        fixed_selections=None,
+    ):
         owned_resources.require_plan(
             work, plan, selection_predecessor=selection_predecessor
         )
+        requirements = plan.semantics.requirements
+        if fixed_selections:
+            requirements = [
+                requirement.model_copy(
+                    update={"selected": fixed_selections[requirement.requirement_id]}
+                )
+                if requirement.requirement_id in fixed_selections
+                else requirement
+                for requirement in requirements
+            ]
         selections = {
-            r.selected
-            for r in plan.semantics.requirements
-            if r.kind == "EMPLOYEE" and r.selected is not None
+            requirement.selected
+            for requirement in requirements
+            if requirement.kind == "EMPLOYEE" and requirement.selected is not None
         }
         if len(selections) > 1:
             raise WorkbenchOwnerError("SINGLE_EXACT_EMPLOYEE_REQUIRED", 409)
         refs = {}
         employee = None
-        for r in plan.semantics.requirements:
+        for r in requirements:
             if r.selected is None:
                 if r.required:
                     raise WorkbenchOwnerError("RESOURCE_EXACT_COMMITMENT_REQUIRED", 409)
