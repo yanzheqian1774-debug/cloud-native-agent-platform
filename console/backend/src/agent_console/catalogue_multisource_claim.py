@@ -26,6 +26,17 @@ def _never_dispatched(c, ctx, proof, row):
         or metadata.get("conversationId") != proof["conversationId"]
     ):
         return False
+    return never_dispatched_failure(c, ctx, row)
+
+
+def never_dispatched_failure(c, ctx, row):
+    """Read-only immutable owner proof; does not authorize or dispatch a new call."""
+    latest = row["record"]
+    if latest.get("state") != "FAILED_PRE_DISPATCH" or latest.get("reasonCode") not in {
+        "PROVIDER_REQUEST_INVALID",
+        "PROVIDER_INPUT_BOUND_EXCEEDED",
+    }:
+        return False
     scope = (ctx.scope.tenant_id, ctx.scope.security_domain)
     identity = row["invocation_id"]
     versions = c.execute(

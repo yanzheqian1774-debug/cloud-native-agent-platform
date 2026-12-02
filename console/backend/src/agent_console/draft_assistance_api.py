@@ -346,6 +346,23 @@ def install_draft_assistance_routes(
                         context, invocation.invocation_id
                     )
                 )["result"]
+                if value["state"] == "FAILED_PRE_DISPATCH":
+                    from .conversation_history_access import failed_journey_sources
+
+                    # Original READ authorization succeeded above. Only exact raw
+                    # owner history can permit a new message; no old result leaks.
+                    with actions.records.connect() as connection:
+                        value["preDispatchNewSupplementAllowed"] = any(
+                            source["invocationId"] == invocation.invocation_id
+                            for source in failed_journey_sources(
+                                connection,
+                                actions.records,
+                                context,
+                                conversation,
+                                message_id=message_id,
+                                request_key=requestKey,
+                            )
+                        )
                 return {
                     "result": read_retained(
                         actions,

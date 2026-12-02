@@ -2,7 +2,7 @@ import {formatTime} from '../journey/formatTime';
 import {BusinessRelationWithdrawal} from './BusinessRelationWithdrawal';
 import {useBusinessRelationAccess} from './useBusinessRelationAccess';
 import {BusinessRelationEditor} from './BusinessRelationEditor';
-import {businessProcessHref} from './businessRelationNavigation';
+import {activitySourceForRelation,businessProcessHref} from './businessRelationNavigation';
 import {useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {getWorkbenchSession,workbenchPrincipalKey} from '../api/digitalEmployees';
@@ -29,7 +29,7 @@ export function BusinessCapabilityRelations({side,reference,activityId,principal
  }
 
  const visible=activityId?items.filter(item=>item.record.activity_ids.includes(activityId)):items;
- const capabilityHref=(item:BusinessRelationEntry)=>'/capabilities?'+new URLSearchParams({capability:item.record.capability.resource_id,revision:item.record.capability.revision_id,digest:item.record.capability.digest,businessProcessReturn:businessProcessHref(item.record.process,activityId??item.record.activity_ids[0])});
+ const capabilityHref=(item:BusinessRelationEntry)=>{const activity=activityId??item.record.activity_ids[0],source=activitySourceForRelation(item,activityId);return '/capabilities?'+new URLSearchParams({capability:item.record.capability.resource_id,revision:item.record.capability.revision_id,digest:item.record.capability.digest,businessProcessReturn:businessProcessHref(item.record.process,activity),...(source?{activitySource:JSON.stringify(source)}:{})})};
  const groups=[...new Set(visible.map(item=>item.relationId))].map(id=>visible.filter(item=>item.relationId===id).sort((a,b)=>b.relationVersion-a.relationVersion));
  const recordView=(item:BusinessRelationEntry,editable:boolean)=><article key={item.relationRevisionId}><div className="bp-relation-heading"><strong>{item.record.relation_type==='SUPPORTS_ACTIVITY'?'能力支撑活动':'能力来源于流程设计'}</strong><small>关系修订 {item.relationVersion}</small></div>{side==='PROCESS'?<Link to={capabilityHref(item)}>{item.capabilityTitle}</Link>:<Link to={businessProcessHref(item.record.process,item.record.activity_ids[0])}>{item.processName}</Link>}<p>{item.record.coverage_description}</p><ul>{item.activities.map(activity=><li key={activity.activityId}>{side==='CAPABILITY'?<Link to={businessProcessHref(item.record.process,activity.activityId)}>{activity.name}</Link>:activity.name}</li>)}</ul><details data-bp-state-key={'relation-evidence:'+item.relationRevisionId}><summary>固定版本依据</summary><p>流程：{item.record.process.revision_id}</p><p>能力：{item.record.capability.revision_id}</p><p>关系：{item.relationRevisionId}</p><p>记录时间：{formatTime(item.recordedAt)}</p><p>精确时间：{item.recordedAt}</p></details>{editable&&side==='PROCESS'&&activityId&&<BusinessRelationEditor access={access} key={item.relationRevisionId} base={item} reference={item.record.process} activityId={activityId} onSaved={()=>setRetry(value=>value+1)}/>} {!item.withdrawal&&side==='PROCESS'&&activityId&&<BusinessRelationWithdrawal allowNew={editable} key={'withdraw:'+item.relationRevisionId} entry={item} access={access} onSaved={()=>setRetry(value=>value+1)}/>}</article>;
  return <section className="bp-relations" aria-label={side==='PROCESS'?'活动能力关联':'关联流程与活动'}><h3>{side==='PROCESS'?'能力支撑与来源':'关联流程与活动'}</h3><p>关联固定双方版本；历史修订保留供追溯，不代表已有执行结果。</p>

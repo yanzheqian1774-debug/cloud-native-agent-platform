@@ -20,6 +20,16 @@ from agent_console.private_conversation import (
 from agent_console.workbench_bff import PREFIX
 
 
+def _owner_read_query(op, query):
+    if query is None:
+        return {}
+    if op.query_model is None:
+        if query:
+            raise ConversationError("CONVERSATION_SOURCE_INVALID", 422)
+        return {}
+    return op.query_model.model_validate(query).model_dump(exclude_none=True)
+
+
 class CreateConversation(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     idempotencyKey: str = Field(min_length=1, max_length=128)
@@ -107,7 +117,7 @@ class SourceReference(BaseModel):
 
             self.target = CapabilityConversationTarget.model_validate(
                 self.target
-            ).model_dump()
+            ).model_dump(exclude_none=True)
         elif self.kind == "PLANNING":
             from .plan_suggestion_domain import ProblemTarget
 
@@ -158,17 +168,18 @@ def install_private_conversations(
 ):
     reads = {op.name: op for op in operations if op.method == "GET"}
 
-    def owner_read(ctx, name, path):
+    def owner_read(ctx, name, path, query=None):
         op = reads.get(name)
         if op is None:
             raise ConversationError("CONVERSATION_SOURCE_UNAVAILABLE", 503)
+        query = _owner_read_query(op, query)
         result = authorizer.execute(
             ctx,
-            tuple(op.grant_builder(ctx, path, {}, {})),
+            tuple(op.grant_builder(ctx, path, {}, query)),
             operation=op.name,
             payload={},
             path=path,
-            query={},
+            query=query,
             handler=op.handler,
         )
         return jsonable_encoder(dict(result))
@@ -361,19 +372,20 @@ def install_private_conversations(
         from .capability_conversation_source import read_capability_source
         from .workbench_business_problem import OwnerPrincipal
 
-        def same_transaction_read(ctx, name, path):
+        def same_transaction_read(ctx, name, path, query=None):
             op = reads.get(name)
             if op is None:
                 raise ConversationError("CONVERSATION_SOURCE_UNAVAILABLE", 503)
+            query = _owner_read_query(op, query)
             principal = OwnerPrincipal(
                 ctx.principal_id, ctx.scope.tenant_id, ctx.scope.security_domain
             )
-            for grant in op.grant_builder(ctx, path, {}, {}):
+            for grant in op.grant_builder(ctx, path, {}, query):
                 call.authority.require(
                     principal, grant.owner, grant.action, grant.exact_resource
                 )
             value = op.handler(
-                replace(call, operation=op.name, payload={}, path=path, query={})
+                replace(call, operation=op.name, payload={}, path=path, query=query)
             )
             return jsonable_encoder(dict(value))
 

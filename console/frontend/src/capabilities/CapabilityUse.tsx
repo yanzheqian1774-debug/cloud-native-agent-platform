@@ -1,20 +1,24 @@
+import {WorkbenchRequestError} from '../api/businessWorkspace';
+import {activitySourceReturn,sameCapabilityActivitySource,sameCapabilityWorkSelection,safeBusinessProcessReturn} from '../businessProcesses/businessRelationNavigation';
 import {prepareCapabilityWork} from './prepareCapabilityWork';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {capabilitySession,readCapability,type CapabilityDetail,type CapabilityExecutionContract} from '../api/businessCapabilities';
 import {workbenchPrincipalKey} from '../api/digitalEmployees';
 import {conversationRequest,type PrivateConversation} from '../api/privateConversation';
-import type {CapabilityConversationSource} from '../api/conversationActions';
+import type {CapabilityActivitySource,CapabilityConversationSource} from '../api/conversationActions';
 
-export function CapabilityUse({detail,principal,conversation,onCancel}:{detail:CapabilityDetail;principal:string;conversation:string|null;onCancel:()=>void}){
+export function CapabilityUse({detail,principal,conversation,businessProcessReturn=null,activitySource=null,onCancel}:{detail:CapabilityDetail;principal:string;conversation:string|null;businessProcessReturn?:string|null;activitySource?:CapabilityActivitySource|null;onCancel:()=>void}){
  const navigate=useNavigate(),[objective,setObjective]=useState(detail.revision.intent),[notes,setNotes]=useState(''),[checked,setChecked]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [key]=useState(()=>crypto.randomUUID());const pending=useRef(false),submitted=useRef<{conversation:string;body:{idempotencyKey:string;expectedVersion:number;source:CapabilityConversationSource}}|null>(null);
  const [locked,setLocked]=useState(false),alive=useRef(true),controller=useRef<AbortController|null>(null);
  useEffect(()=>{alive.current=true;controller.current=new AbortController();return()=>{alive.current=false;controller.current?.abort()}},[]);
  const touched=useRef({objective:false,notes:false});
+ const activitySourceKey=JSON.stringify(activitySource);
  const [contextState,setContextState]=useState(conversation?'loading':'none'),[contextReload,setContextReload]=useState(0);
  useEffect(()=>{
   if(!conversation)return;
+  const currentActivitySource=JSON.parse(activitySourceKey) as CapabilityActivitySource|null;
   const abort=new AbortController();let active=true;
   const load=async()=>{
    setContextState('loading');
@@ -23,7 +27,7 @@ export function CapabilityUse({detail,principal,conversation,onCancel}:{detail:C
     if(workbenchPrincipalKey(before)!==principal)throw Error('identity');
     const data=await conversationRequest<PrivateConversation>('/'+encodeURIComponent(conversation),undefined,undefined,signal),after=await capabilitySession(signal);
     if(workbenchPrincipalKey(after)!==principal||data.conversation.conversation_id!==conversation)throw Error('identity');
-    const saved=[...data.messages].sort((a,b)=>b.sequence-a.sequence).find(message=>message.kind==='SOURCE'&&message.facts?.readable!==false&&message.facts?.source?.kind==='CAPABILITY'&&message.facts.source.target.capabilityId===detail.revision.capability_id);
+    const saved=[...data.messages].sort((a,b)=>b.sequence-a.sequence).find(message=>message.kind==='SOURCE'&&message.facts?.readable!==false&&message.facts?.source?.kind==='CAPABILITY'&&message.facts.source.target.capabilityId===detail.revision.capability_id&&(currentActivitySource?sameCapabilityWorkSelection(message.facts.source.target,{capabilityId:detail.revision.capability_id,revisionId:detail.revision.revision_id,digest:detail.digest,activitySource:currentActivitySource}):message.facts.source.target.activitySource==null));
     const source=saved?.facts?.source;
     if(!active)return;
     if(source?.kind==='CAPABILITY'&&typeof source.target.objective==='string'&&typeof source.target.inputNotes==='string'&&source.target.objective.length<=2000&&source.target.inputNotes.length<=6000){
@@ -33,7 +37,7 @@ export function CapabilityUse({detail,principal,conversation,onCancel}:{detail:C
     }else setContextState('empty');
    }catch{if(active)setContextState('failed')}
   };void load();return()=>{active=false;abort.abort()};
- },[conversation,principal,detail.revision.capability_id,contextReload]);
+ },[conversation,principal,detail.revision.capability_id,detail.revision.revision_id,detail.digest,activitySourceKey,contextReload]);
  async function prepare(event:FormEvent){
   event.preventDefault();if(pending.current)return;
   if(!objective.trim()||!notes.trim()){setChecked(false);setError('请填写本次目标与资料范围，不能只输入空格。');return}
@@ -47,7 +51,7 @@ export function CapabilityUse({detail,principal,conversation,onCancel}:{detail:C
    if(!submitted.current){
     const id=conversation??(await conversationRequest<{conversation_id:string}>('',session.csrfToken,{idempotencyKey:'capability-conversation:'+key,title:detail.revision.title},signal)).conversation_id;
     const data=await conversationRequest<PrivateConversation>('/'+id,undefined,undefined,signal);
-    submitted.current={conversation:id,body:{idempotencyKey:'capability-source:'+key,expectedVersion:data.conversation.version,source:{kind:'CAPABILITY',target:{capabilityId:detail.revision.capability_id,revisionId:detail.revision.revision_id,digest:detail.digest,objective:objective.trim(),inputNotes:notes.trim()}}}};
+    submitted.current={conversation:id,body:{idempotencyKey:'capability-source:'+key,expectedVersion:data.conversation.version,source:{kind:'CAPABILITY',target:{capabilityId:detail.revision.capability_id,revisionId:detail.revision.revision_id,digest:detail.digest,objective:objective.trim(),inputNotes:notes.trim(),...(activitySource?{activitySource}:{})}}}};
    }
    if(!alive.current)return;const command=submitted.current;
    await conversationRequest('/'+command.conversation+'/sources',session.csrfToken,command.body,signal);
@@ -55,11 +59,11 @@ export function CapabilityUse({detail,principal,conversation,onCancel}:{detail:C
    const sourceMessage=saved.messages.find(message=>message.request_key===command.body.idempotencyKey&&message.facts?.readable!==false);
    if(!sourceMessage)throw Error('准备记录尚未读回，请沿用本次提交重试核实。');
    const checkedContract=await conversationRequest<CapabilityExecutionContract>('/'+command.conversation+'/sources/'+sourceMessage.message_id+'/execution-contract',undefined,undefined,signal),contract=checkedContract.contract,target=command.body.source.target;
-   if(!contract||checkedContract.admissionState!=='NOT_ADMITTED'||checkedContract.executionAuthorized!==false||checkedContract.executionStarted!==false||!/^[a-f0-9]{64}$/.test(checkedContract.contractDigest)||contract.schemaVersion!=='capability-execution-constraints.v1'||contract.scope.tenantId!==session.principal.tenantId||contract.scope.securityDomain!==session.principal.securityDomain||contract.conversationId!==command.conversation||contract.sourceMessageId!==sourceMessage.message_id||contract.capability.resource_id!==target.capabilityId||contract.capability.revision_id!==target.revisionId||contract.capability.digest!==target.digest||contract.objective!==target.objective||contract.inputNotes!==target.inputNotes||JSON.stringify(contract.bindings)!==JSON.stringify(current.revision.bindings)||JSON.stringify(contract.acceptanceCriteria)!==JSON.stringify(current.revision.acceptance_criteria)||contract.exclusions!==current.revision.exclusions||contract.inputs!==current.revision.inputs||contract.outputs!==current.revision.outputs||contract.businessScope!==current.revision.business_scope||contract.manualInvolvement!==current.revision.manual_involvement||contract.knownLimitations!==current.revision.known_limitations)throw Error('准备记录已保存，但固定执行范围未能核对。请沿用本次记录重试核实，尚未启动执行。');
+   if(!contract||!sameCapabilityActivitySource(contract.activitySource,target.activitySource)||checkedContract.admissionState!=='NOT_ADMITTED'||checkedContract.executionAuthorized!==false||checkedContract.executionStarted!==false||!/^[a-f0-9]{64}$/.test(checkedContract.contractDigest)||contract.schemaVersion!=='capability-execution-constraints.v1'||contract.scope.tenantId!==session.principal.tenantId||contract.scope.securityDomain!==session.principal.securityDomain||contract.conversationId!==command.conversation||contract.sourceMessageId!==sourceMessage.message_id||contract.capability.resource_id!==target.capabilityId||contract.capability.revision_id!==target.revisionId||contract.capability.digest!==target.digest||contract.objective!==target.objective||contract.inputNotes!==target.inputNotes||JSON.stringify(contract.bindings)!==JSON.stringify(current.revision.bindings)||JSON.stringify(contract.acceptanceCriteria)!==JSON.stringify(current.revision.acceptance_criteria)||contract.exclusions!==current.revision.exclusions||contract.inputs!==current.revision.inputs||contract.outputs!==current.revision.outputs||contract.businessScope!==current.revision.business_scope||contract.manualInvolvement!==current.revision.manual_involvement||contract.knownLimitations!==current.revision.known_limitations)throw Error('准备记录已保存，但固定执行范围未能核对。请沿用本次记录重试核实，尚未启动执行。');
    await prepareCapabilityWork(checkedContract,command.body.source,principal,signal);
    const after=await capabilitySession(signal);if(workbenchPrincipalKey(after)!==principal)throw Error('登录身份已变化，请重新读取原会话。');
-   if(!alive.current)return;navigate('/work?'+new URLSearchParams({conversation:command.conversation}));
-  }catch(cause){if(alive.current)setError(cause instanceof Error&&/[\u4e00-\u9fff]/.test(cause.message)?cause.message:'准备尚未确认完成。请核对登录与资料范围后重试；将沿用同一次提交。')}
+   if(!alive.current)return;const processBack=activitySourceReturn(command.body.source.target.activitySource)??safeBusinessProcessReturn(businessProcessReturn);navigate('/work?'+new URLSearchParams({conversation:command.conversation,...(processBack?{businessProcessReturn:processBack}:{})}));
+  }catch(cause){if(alive.current)setError(cause instanceof WorkbenchRequestError&&cause.reasonCode==='CAPABILITY_ACTIVITY_SOURCE_WITHDRAWN'?'活动能力关联已撤回，请返回原活动核对；已存会话与工作保留。':cause instanceof WorkbenchRequestError&&cause.reasonCode==='CAPABILITY_ACTIVITY_SOURCE_NOT_PUBLISHED'?'来源流程版本尚未发布，请返回原活动核对；当前不会继续准备工作。':cause instanceof WorkbenchRequestError&&cause.reasonCode==='CAPABILITY_ACTIVITY_SOURCE_MISMATCH'?'原活动、关联或能力的固定版本不一致，请返回原活动重新选择。':cause instanceof Error&&/[\u4e00-\u9fff]/.test(cause.message)?cause.message:'准备尚未确认完成。请核对登录与资料范围后重试；将沿用同一次提交。')}
   finally{pending.current=false;if(alive.current)setBusy(false)}
  }
  return <section className="capability-panel" aria-label="能力本次输入"><h2>使用 {detail.revision.title}</h2><p>使用已发布的固定版本；维护草稿不会改变本次准备。</p><form onSubmit={checked?prepare:event=>{event.preventDefault();if(!objective.trim()||!notes.trim()){setError('请填写本次目标与资料范围，不能只输入空格。');return}setError('');setChecked(true)}}>

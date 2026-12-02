@@ -85,6 +85,123 @@ def retained_policy(service, c, source, *, general, catalogue=None):
     raise AuthorityError("CONVERSATION_HISTORY_SOURCE_MISMATCH")
 
 
+def failed_journey_sources(
+    c, records, context, conversation, *, message_id=None, request_key=None
+):
+    """Recover only saved exact pending requests, including explicit Goal journals."""
+    from .conversation_goal_selection import journal_for_message, journal_relation
+    from .private_conversation import digest as request_digest
+
+    present = c.execute(
+        "SELECT to_regclass('private_conversation.journeys') legacy, "
+        "to_regclass('conversation_goals.journals') goals, "
+        "to_regclass('draft_assistance.idempotency_claims') claims, "
+        "to_regclass('draft_assistance.invocation_versions') versions, "
+        "to_regclass('draft_provider_budget.reservations') reservations, "
+        "to_regclass('contextual_resource_use.uses') uses, "
+        "to_regclass('contextual_resource_use.operations') operations"
+    ).fetchone()
+    if (
+        not present
+        or not (present["legacy"] or present["goals"])
+        or any(
+            not present[k]
+            for k in ("claims", "versions", "reservations", "uses", "operations")
+        )
+    ):
+        return []
+    relation = journal_relation(c)  # Fixed server-owned relation, never caller SQL.
+    rows = c.execute(
+        f"SELECT state FROM {relation} j WHERE tenant_id=%s AND security_domain=%s "
+        "AND conversation_id=%s AND state->>'phase'='UNDERSTAND' "
+        "AND state->>'pending'='understanding' "
+        "AND (%s::text IS NULL OR state->>'userMessageId'=%s) LIMIT 65",
+        (*records.scope(context), conversation, message_id, message_id),
+    ).fetchall()
+    if len(rows) > 64:
+        return []
+    sources = []
+    for row in rows:
+        state = row["state"] or {}
+        message = state.get("userMessageId")
+        messages = state.get("messages")
+        if (
+            state.get("phase") != "UNDERSTAND"
+            or state.get("pending") != "understanding"
+            or not isinstance(message, str)
+            or not isinstance(messages, list)
+            or not messages
+            or messages[-1].get("id") != "user:" + message
+            or not isinstance(state.get("key"), str)
+        ):
+            continue
+        saved_key = state["key"] + ":draft:" + str(len(messages))
+        retry = state.get("understandingRetry")
+        if retry is not None:
+            if type(retry) is not int or retry < 0:
+                continue
+            if retry:
+                saved_key += ":retry:" + str(retry)
+        if not 1 <= len(saved_key) <= 128 or (
+            request_key is not None and saved_key != request_key
+        ):
+            continue
+        goal, journal = journal_for_message(c, records, context, conversation, message)
+        if journal.get("state") != state:
+            continue
+        key = "conversation:" + request_digest([conversation, message, saved_key])
+        claim = c.execute(
+            "SELECT invocation_id FROM draft_assistance.idempotency_claims "
+            "WHERE namespace=%s AND security_domain=%s AND initiating_principal_id=%s "
+            "AND action='REQUEST_DRAFT_ASSISTANCE' AND scoped_idempotency_key=%s",
+            (*records.scope(context), context.principal_id, key),
+        ).fetchone()
+        if not claim:
+            continue
+        latest = c.execute(
+            "SELECT record FROM draft_assistance.invocation_versions "
+            "WHERE namespace=%s AND security_domain=%s AND invocation_id=%s "
+            "ORDER BY aggregate_version DESC LIMIT 1",
+            (*records.scope(context), claim["invocation_id"]),
+        ).fetchone()
+        if latest is None:
+            continue
+        record = latest["record"]
+        metadata = record.get("conversationContext") or {}
+        if (
+            record.get("scopedIdempotencyKey") != key
+            or metadata.get("conversationId") != conversation
+            or metadata.get("messageId") != message
+            or metadata.get("goalId") != goal
+        ):
+            continue
+        # Only this registered catalogue owner has the immutable prepare-failure
+        # contract. Other/older records continue through the existing facts path.
+        proof = metadata.get("catalogueMultisourceContext") or metadata.get(
+            "catalogueDialogueProvenance"
+        )
+        if not isinstance(proof, dict) or proof.get("version") not in {
+            "catalogue-multisource-context.v1",
+            "catalogue-dialogue-context.v1",
+        }:
+            continue
+        from .catalogue_multisource_claim import never_dispatched_failure
+
+        if never_dispatched_failure(
+            c, context, {"invocation_id": claim["invocation_id"], "record": record}
+        ):
+            sources.append(
+                {
+                    "kind": "DRAFT",
+                    **{
+                        k: record[k]
+                        for k in ("invocationId", "contextId", "turnId", "turnVersion")
+                    },
+                }
+            )
+    return sources
+
+
 def prepare(
     service, records, context, conversation, c, *, catalogue=None, test_read_policy=None
 ):
@@ -137,6 +254,21 @@ def prepare(
                     ):
                         catalogue_sources.append((member, source))
                         break
+    # Failed-before-dispatch requests have no assistant message facts. They still
+    # need the same normal prior-READ renewal; this branch grants no new use.
+    for source in failed_journey_sources(c, records, context, conversation):
+        selected = retained_policy(
+            service, c, source, general=general, catalogue=catalogue
+        )
+        selected_policy = selected.experience if selected else None
+        if selected:
+            selected_policy._require(selected, c, context)
+        grant = source_grant(
+            c, context, source, policy=selected_policy, conversation=conversation
+        )
+        if grant:
+            targets[grant] = selected_policy or policy
+
     from .conversation_work_history import targets as work_targets
 
     work_reads = work_targets(service, records, c, context, conversation)

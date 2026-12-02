@@ -1,3 +1,4 @@
+import {sameCapabilityActivitySource} from '../businessProcesses/businessRelationNavigation';
 import {retainCapabilityPreparation} from './capabilityWorkJournal';
 import {capabilitySession,type CapabilityExecutionContract} from '../api/businessCapabilities';
 import {workbenchPrincipalKey} from '../api/digitalEmployees';
@@ -10,7 +11,7 @@ const same=(a:unknown,b:unknown)=>JSON.stringify(ordered(a))===JSON.stringify(or
 
 export async function prepareCapabilityWork(resolved:CapabilityExecutionContract,source:CapabilityConversationSource,principal:string,signal:AbortSignal){
  const {contract,contractDigest}=resolved,conversation=contract.conversationId;
- if(resolved.admissionState!=='NOT_ADMITTED'||resolved.executionStarted!==false||contract.schemaVersion!=='capability-execution-constraints.v1'||contract.capability.resource_id!==source.target.capabilityId||contract.capability.revision_id!==source.target.revisionId||contract.capability.digest!==source.target.digest||contract.objective!==source.target.objective||contract.inputNotes!==source.target.inputNotes)throw Error('保存来源与本次工作不一致，停止准备。');
+ if(!sameCapabilityActivitySource(contract.activitySource,source.target.activitySource)||resolved.admissionState!=='NOT_ADMITTED'||resolved.executionStarted!==false||contract.schemaVersion!=='capability-execution-constraints.v1'||contract.capability.resource_id!==source.target.capabilityId||contract.capability.revision_id!==source.target.revisionId||contract.capability.digest!==source.target.digest||contract.objective!==source.target.objective||contract.inputNotes!==source.target.inputNotes)throw Error('保存来源与本次工作不一致，停止准备。');
  const key='capability:'+contractDigest,route='/'+encodeURIComponent(conversation);
  async function session(){const value=await capabilitySession(signal);if(workbenchPrincipalKey(value)!==principal)throw Error('登录身份已变化，已保存的准备保持不变。');return value}
  async function owner<T>(path:string,body?:object,headers:Record<string,string>={}):Promise<T>{
